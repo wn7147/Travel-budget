@@ -400,19 +400,36 @@
     }
   }
 
+  function loadTodos() {
+    try {
+      const raw = localStorage.getItem("sched_todos_" + syncKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async function syncAllToCloud() {
+    const now = Date.now();
+    localStorage.setItem("sched_sync_ts_" + syncKey, String(now));
+    try {
+      await fetch(`${FIREBASE_RTDB}/schedules/${encodeURIComponent(syncKey)}.json`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items: loadItems(), todos: loadTodos(), updatedAt: now })
+      });
+    } catch (_) {}
+  }
+
   async function saveItems(list, skipSync) {
     localStorage.setItem("sched_items_" + syncKey, JSON.stringify(list));
-    if (!skipSync) {
-      const now = Date.now();
-      localStorage.setItem("sched_sync_ts_" + syncKey, String(now));
-      try {
-        await fetch(`${FIREBASE_RTDB}/schedules/${encodeURIComponent(syncKey)}.json`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ items: list, updatedAt: now })
-        });
-      } catch (_) {}
-    }
+    if (!skipSync) await syncAllToCloud();
+  }
+
+  async function saveTodos(list, skipSync) {
+    localStorage.setItem("sched_todos_" + syncKey, JSON.stringify(list));
+    if (!skipSync) await syncAllToCloud();
   }
 
   async function pullRemote() {
@@ -420,11 +437,12 @@
       const resp = await fetch(`${FIREBASE_RTDB}/schedules/${encodeURIComponent(syncKey)}.json`);
       if (resp.ok) {
         const data = await resp.json();
-        if (data && Array.isArray(data.items)) {
+        if (data && (Array.isArray(data.items) || Array.isArray(data.todos))) {
           const localTs = parseInt(localStorage.getItem("sched_sync_ts_" + syncKey) || "0", 10);
           if ((data.updatedAt || 0) > localTs) {
             localStorage.setItem("sched_sync_ts_" + syncKey, String(data.updatedAt));
-            await saveItems(data.items, true);
+            if (Array.isArray(data.items)) await saveItems(data.items, true);
+            if (Array.isArray(data.todos)) await saveTodos(data.todos, true);
             render();
           }
         }
@@ -508,15 +526,19 @@ const pad = n => String(n).padStart(2, "0");
 const today = \`\${now.getFullYear()}-\${pad(now.getMonth()+1)}-\${pad(now.getDate())}\`;
 
 let items = [];
+let todos = [];
 try {
   const req = new Request(DB_URL);
   req.timeoutInterval = 8;
   const res = await req.loadJSON();
   if (res && Array.isArray(res.items)) items = res.items;
+  if (res && Array.isArray(res.todos)) todos = res.todos;
 } catch (e) {}
 
-const todayItems = items
-  .filter(x => !x.done && x.date <= today && today <= (x.endDate || x.date));
+const todoList = todos.filter(x => !x.done);
+const todayItems = todoList.length > 0
+  ? todoList
+  : items.filter(x => !x.done && x.date <= today && today <= (x.endDate || x.date));
 
 const w = new ListWidget();
 w.url = SITE_URL;
@@ -557,6 +579,7 @@ if (config.widgetFamily === "accessoryRectangular") {
       line.font = Font.mediumSystemFont(12.5);
       line.textColor = Color.white();
       line.lineLimit = 1;
+      line.url = SITE_URL + "&done=" + encodeURIComponent(it.id);
       w.addSpacer(2);
     }
   }
@@ -632,6 +655,7 @@ if (config.widgetFamily === "accessoryRectangular") {
       line.font = Font.mediumSystemFont(13);
       line.textColor = Color.white();
       line.lineLimit = 1;
+      line.url = SITE_URL + "&done=" + encodeURIComponent(it.id);
       w.addSpacer(3);
     }
   }
@@ -648,6 +672,7 @@ Script.complete();`;
   function render() {
     const root = document.getElementById("appRoot");
     const items = loadItems();
+    const todos = loadTodos();
     const tIso = todayIso();
 
     const firstDay = new Date(viewYear, viewMonth - 1, 1).getDay();
@@ -831,28 +856,32 @@ Script.complete();`;
       ` : `
       <section class="card">
         <div class="card-head">
-          <h2 class="card-title">✅ 전체 투두리스트 (${items.filter(x => !x.done).length}건 남음)</h2>
+          <h2 class="card-title">✅ 투두리스트 (${todos.filter(x => !x.done).length}건 남음)</h2>
         </div>
         <form id="todoQuickForm" style="display:flex;gap:8px;margin-bottom:12px;">
-          <input id="tqTitle" type="text" required placeholder="오늘 할 일 바로 적기" style="flex:1;min-width:0;border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:10px;padding:9px 11px;font-family:inherit;outline:none;">
+          <input id="tqTitle" type="text" required placeholder="오늘 할 일 바로 적기 (캘린더와 별개)" style="flex:1;min-width:0;border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:10px;padding:9px 11px;font-family:inherit;outline:none;">
           <button class="btn btn-primary" type="submit">추가</button>
         </form>
         <div class="item-list">
-          ${items.length === 0
+          ${todos.length === 0
             ? `<div style="text-align:center;padding:24px 8px;color:var(--text-3);font-size:13.5px;">등록된 할 일이 없어요. 위 칸에 바로 적어 보세요!</div>`
-            : [...items].sort((a, b) => {
-                if (!!a.done !== !!b.done) return a.done ? 1 : -1;
-                return (a.date || "").localeCompare(b.date || "");
-              }).map(it => `
-                <div class="item-row ${it.done ? "done" : ""}">
+            : [...todos].sort((a, b) => (!!a.done === !!b.done ? 0 : a.done ? 1 : -1)).map(td => editingId === td.id ? `
+                <form class="item-row" data-todo-edit-form="${td.id}" style="flex-direction:column;align-items:stretch;gap:8px;background:var(--accent-soft);border:1px solid var(--accent);">
+                  <input type="text" data-todo-edit-title value="${escapeHtml(td.title)}" required style="width:100%;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:8px;padding:7px 9px;font-family:inherit;outline:none;">
+                  <div style="display:flex;justify-content:flex-end;gap:6px;">
+                    <button class="btn btn-soft btn-sm" data-edit-cancel type="button">취소</button>
+                    <button class="btn btn-primary btn-sm" type="submit">저장</button>
+                  </div>
+                </form>
+              ` : `
+                <div class="item-row ${td.done ? "done" : ""}">
                   <div class="item-left">
-                    <input class="item-check" type="checkbox" ${it.done ? "checked" : ""} data-toggle="${it.id}">
-                    <div data-start-edit="${it.id}" style="flex:1;cursor:pointer;">
-                      <div class="item-title">${it.color ? `<span style="display:inline-block;width:8px;height:8px;border-radius:999px;background:${it.color};margin-right:6px;"></span>` : ""}${escapeHtml(it.title)}</div>
-                      <div class="item-meta">${it.date.slice(5).replace("-","/")}${it.endDate && it.endDate > it.date ? ` ~ ${it.endDate.slice(5).replace("-","/")}` : ""}${it.memo ? ` · ${escapeHtml(it.memo)}` : ""}</div>
+                    <input class="item-check" type="checkbox" ${td.done ? "checked" : ""} data-todo-toggle="${td.id}">
+                    <div data-start-edit="${td.id}" style="flex:1;cursor:pointer;">
+                      <div class="item-title">${escapeHtml(td.title)}</div>
                     </div>
                   </div>
-                  <button class="btn btn-soft btn-sm" data-del="${it.id}" type="button">삭제</button>
+                  <button class="btn btn-soft btn-sm" data-todo-del="${td.id}" type="button">삭제</button>
                 </div>
               `).join("")
           }
@@ -911,12 +940,50 @@ Script.complete();`;
         e.preventDefault();
         const title = document.getElementById("tqTitle").value.trim();
         if (!title) return;
-        const list = loadItems();
-        list.push({ id: "s_" + Date.now(), title, memo: "", date: todayIso(), endDate: "", color: selectedColor, done: false });
-        await saveItems(list);
+        const list = loadTodos();
+        list.push({ id: "td_" + Date.now(), title, done: false });
+        await saveTodos(list);
         render();
       });
     }
+
+    root.querySelectorAll("[data-todo-toggle]").forEach(chk => {
+      chk.addEventListener("change", async () => {
+        const list = loadTodos();
+        const target = list.find(x => x.id === chk.dataset.todoToggle);
+        if (target) {
+          target.done = chk.checked;
+          await saveTodos(list);
+          render();
+        }
+      });
+    });
+
+    const todoEditForm = root.querySelector("[data-todo-edit-form]");
+    if (todoEditForm) {
+      todoEditForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const id = todoEditForm.dataset.todoEditForm;
+        const newTitle = todoEditForm.querySelector("[data-todo-edit-title]").value.trim();
+        if (!newTitle) return;
+        const list = loadTodos();
+        const target = list.find(x => x.id === id);
+        if (target) {
+          target.title = newTitle;
+          editingId = null;
+          await saveTodos(list);
+          render();
+        }
+      });
+    }
+
+    root.querySelectorAll("[data-todo-del]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const list = loadTodos().filter(x => x.id !== btn.dataset.todoDel);
+        await saveTodos(list);
+        render();
+      });
+    });
 
     const prevMonthBtn = document.getElementById("prevMonthBtn");
     if (prevMonthBtn) prevMonthBtn.addEventListener("click", () => {
@@ -1041,7 +1108,21 @@ Script.complete();`;
     });
   }
 
-  pullRemote();
+  const doneParam = urlParams.get("done");
+  async function initPage() {
+    await pullRemote();
+    if (doneParam) {
+      let changed = false;
+      const tList = loadTodos();
+      const td = tList.find(x => x.id === doneParam);
+      if (td && !td.done) { td.done = true; await saveTodos(tList); changed = true; }
+      const iList = loadItems();
+      const it = iList.find(x => x.id === doneParam);
+      if (it && !it.done) { it.done = true; await saveItems(iList); changed = true; }
+      if (changed) render();
+    }
+  }
+  initPage();
   render();
 })();
 </script>
