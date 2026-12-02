@@ -535,6 +535,7 @@
   let expandedId = null;
   let confirmDeleteId = null;
   let confirmDeleteTrip = false;
+  let showCatStats = false;
 
   function loadTrips() {
     const trips = [];
@@ -1074,6 +1075,32 @@
               }).join("")}
             </div>
           </section>
+
+          <section class="card" style="padding:12px 16px;">
+            <button id="toggleCatStatsBtn" type="button" style="width:100%;display:flex;align-items:center;justify-content:space-between;background:none;border:none;color:var(--text);font-family:inherit;font-size:14.5px;font-weight:700;cursor:pointer;padding:0;">
+              <span>카테고리별 비중</span>
+              <span style="font-size:12px;color:var(--text-2);font-weight:600;">${showCatStats ? "접기 ▴" : "펼쳐 보기 ▾"}</span>
+            </button>
+            ${showCatStats ? `
+              <div class="cat-list" style="margin-top:12px;">
+                ${catEntries.length === 0 || totalKrw === 0
+                  ? `<div style="color:var(--text-3);font-size:13px;">내역을 추가하면 비중이 표시돼요.</div>`
+                  : catEntries.map(([cat, val]) => {
+                      const pct = Math.round((val / totalKrw) * 100);
+                      return `
+                        <div>
+                          <div class="cat-top">
+                            <span>${CAT_ICONS[cat] || "📌"} ${escapeHtml(cat)}</span>
+                            <span class="mono"><strong>${fmtKrw(val)}</strong> <span style="color:var(--text-2);">(${pct}%)</span></span>
+                          </div>
+                          <div class="cat-bar-bg"><div class="cat-bar-fill" style="width:${pct}%"></div></div>
+                        </div>
+                      `;
+                    }).join("")
+                }
+              </div>
+            ` : ""}
+          </section>
         </div>
       </div>
     `;
@@ -1148,6 +1175,14 @@
       sessionStorage.setItem("active_view", activeView);
       render();
     });
+
+    const toggleCatBtn = document.getElementById("toggleCatStatsBtn");
+    if (toggleCatBtn) {
+      toggleCatBtn.addEventListener("click", () => {
+        showCatStats = !showCatStats;
+        render();
+      });
+    }
 
     root.querySelectorAll("[data-filter]").forEach(chip => {
       chip.addEventListener("click", () => {
