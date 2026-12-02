@@ -537,6 +537,20 @@
   let confirmDeleteId = null;
   let confirmDeleteTrip = false;
   let showCatStats = false;
+  let showSettleForm = false;
+
+  function loadSettlements(tripId) {
+    try {
+      const raw = localStorage.getItem("settle_" + tripId);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+  function saveSettlements(tripId, list) {
+    localStorage.setItem("settle_" + tripId, JSON.stringify(list));
+  }
 
   function loadTrips() {
     const trips = [];
@@ -753,6 +767,7 @@
     const cur = CURRENCIES[trip.currency] || CURRENCIES.JPY;
     const rate = getRate(trip);
     const items = loadExpenses(trip.id);
+    const settlements = loadSettlements(trip.id);
 
     let totalKrw = 0, sharedKrw = 0, cashForeign = 0;
     const catMap = {};
@@ -780,6 +795,31 @@
 
     const n = trip.members.length;
     const perPerson = Math.round(sharedKrw / n);
+
+    const netBalance = {};
+    trip.members.forEach(m => { netBalance[m] = paidBy[m] - owedBy[m]; });
+    settlements.forEach(s => {
+      if (netBalance[s.from] !== undefined) netBalance[s.from] += s.amountKrw;
+      if (netBalance[s.to] !== undefined) netBalance[s.to] -= s.amountKrw;
+    });
+
+    const debtors = [];
+    const creditors = [];
+    trip.members.forEach(m => {
+      const d = Math.round(netBalance[m]);
+      if (d < -100) debtors.push({ name: m, amt: -d });
+      else if (d > 100) creditors.push({ name: m, amt: d });
+    });
+    const transfers = [];
+    let di = 0, ci = 0;
+    while (di < debtors.length && ci < creditors.length) {
+      const give = Math.min(debtors[di].amt, creditors[ci].amt);
+      if (give > 100) transfers.push({ from: debtors[di].name, to: creditors[ci].name, amt: give });
+      debtors[di].amt -= give;
+      creditors[ci].amt -= give;
+      if (debtors[di].amt <= 100) di++;
+      if (creditors[ci].amt <= 100) ci++;
+    }
 
     function extractTripDates(periodStr) {
       const out = [];
@@ -1062,11 +1102,14 @@
           <section class="card">
             <div class="card-head">
               <h2 class="card-title">결제자별 정산</h2>
-              ${cur.code !== "KRW" ? `<span class="badge badge-amber">현금 ${fmtForeign(cashForeign, cur.symbol)}</span>` : ""}
+              <div style="display:flex;gap:6px;align-items:center;">
+                ${cur.code !== "KRW" ? `<span class="badge badge-amber">현금 ${fmtForeign(cashForeign, cur.symbol)}</span>` : ""}
+                ${n > 1 ? `<button class="btn btn-soft btn-sm" id="toggleSettleFormBtn" type="button">${showSettleForm ? "닫기" : "+ 중간 정산"}</button>` : ""}
+              </div>
             </div>
             <div class="settle-list">
               ${trip.members.map(m => {
-                const diff = Math.round(paidBy[m] - owedBy[m]);
+                const diff = Math.round(netBalance[m]);
                 let badge = `<span class="badge badge-gray">정산 완료</span>`;
                 if (diff > 100) badge = `<span class="badge badge-green">받을 돈 ${fmtKrw(diff)}</span>`;
                 else if (diff < -100) badge = `<span class="badge badge-amber">보낼 돈 ${fmtKrw(-diff)}</span>`;
@@ -1081,6 +1124,51 @@
                 `;
               }).join("")}
             </div>
+            ${transfers.length > 0 ? `
+              <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:6px;">
+                <div style="font-size:11.5px;font-weight:700;color:var(--text-2);">보낼 내역 (누르면 바로 정산)</div>
+                ${transfers.map(tr => `
+                  <div class="settle-row" style="background:var(--accent-soft);">
+                    <span style="font-size:13px;"><strong>${escapeHtml(tr.from)}</strong> → <strong>${escapeHtml(tr.to)}</strong> · <span class="mono">${fmtKrw(tr.amt)}</span></span>
+                    <button class="btn btn-primary btn-sm" data-settle-from="${escapeHtml(tr.from)}" data-settle-to="${escapeHtml(tr.to)}" data-settle-amt="${tr.amt}" type="button">정산 완료</button>
+                  </div>
+                `).join("")}
+              </div>
+            ` : ""}
+            ${showSettleForm && n > 1 ? `
+              <form id="settleForm" class="form-grid" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
+                <div class="input-box">
+                  <label for="stFrom">보낸 사람</label>
+                  <select id="stFrom">
+                    ${trip.members.map((m, idx) => `<option value="${escapeHtml(m)}" ${idx === 1 ? "selected" : ""}>${escapeHtml(m)}</option>`).join("")}
+                  </select>
+                </div>
+                <div class="input-box">
+                  <label for="stTo">받은 사람</label>
+                  <select id="stTo">
+                    ${trip.members.map((m, idx) => `<option value="${escapeHtml(m)}" ${idx === 0 ? "selected" : ""}>${escapeHtml(m)}</option>`).join("")}
+                  </select>
+                </div>
+                <div class="input-box form-full">
+                  <label for="stAmount">정산 금액 (원)</label>
+                  <input id="stAmount" class="mono" type="number" min="1" step="1" required placeholder="50000">
+                </div>
+                <div class="form-full" style="display:flex;justify-content:flex-end;gap:6px;">
+                  <button class="btn btn-primary btn-sm" type="submit">정산 기록</button>
+                </div>
+              </form>
+            ` : ""}
+            ${settlements.length > 0 ? `
+              <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:5px;">
+                <div style="font-size:11.5px;font-weight:700;color:var(--text-2);">중간 정산 기록</div>
+                ${settlements.map(s => `
+                  <div class="settle-row" style="font-size:12.5px;">
+                    <span>✅ ${escapeHtml(s.from)} → ${escapeHtml(s.to)} · <span class="mono">${fmtKrw(s.amountKrw)}</span></span>
+                    <button class="btn btn-soft btn-sm" data-del-settle="${s.id}" type="button">취소</button>
+                  </div>
+                `).join("")}
+              </div>
+            ` : ""}
           </section>
 
           <section class="card" style="padding:12px 16px;">
@@ -1181,6 +1269,52 @@
       activeView = "tools";
       sessionStorage.setItem("active_view", activeView);
       render();
+    });
+
+    const toggleSettleFormBtn = document.getElementById("toggleSettleFormBtn");
+    if (toggleSettleFormBtn) {
+      toggleSettleFormBtn.addEventListener("click", () => {
+        showSettleForm = !showSettleForm;
+        render();
+      });
+    }
+
+    root.querySelectorAll("[data-settle-from]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const list = loadSettlements(trip.id);
+        list.push({
+          id: "st_" + Date.now(),
+          from: btn.dataset.settleFrom,
+          to: btn.dataset.settleTo,
+          amountKrw: parseInt(btn.dataset.settleAmt, 10) || 0
+        });
+        saveSettlements(trip.id, list);
+        render();
+      });
+    });
+
+    const settleForm = document.getElementById("settleForm");
+    if (settleForm) {
+      settleForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const from = document.getElementById("stFrom").value;
+        const to = document.getElementById("stTo").value;
+        const amt = parseInt(document.getElementById("stAmount").value, 10);
+        if (!from || !to || from === to || !Number.isFinite(amt) || amt <= 0) return;
+        const list = loadSettlements(trip.id);
+        list.push({ id: "st_" + Date.now(), from, to, amountKrw: amt });
+        saveSettlements(trip.id, list);
+        showSettleForm = false;
+        render();
+      });
+    }
+
+    root.querySelectorAll("[data-del-settle]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const list = loadSettlements(trip.id).filter(s => s.id !== btn.dataset.delSettle);
+        saveSettlements(trip.id, list);
+        render();
+      });
     });
 
     const toggleCatBtn = document.getElementById("toggleCatStatsBtn");
