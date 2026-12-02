@@ -342,6 +342,7 @@
   let viewMonth = parseInt(selectedDate.slice(5, 7), 10); // 1-12
   let showWidgetModal = false;
   let widgetCopied = false;
+  let editingId = null;
 
   function buildScriptableCode() {
     const dbUrl = `${FIREBASE_RTDB}/schedules/${encodeURIComponent(syncKey)}.json`;
@@ -509,11 +510,20 @@ Script.complete();`;
         <div class="item-list">
           ${dayItems.length === 0
             ? `<div style="text-align:center;padding:22px 8px;color:var(--text-3);font-size:13.5px;">위 칸에 일정을 적고 <strong>추가</strong>를 눌러 보세요!</div>`
-            : dayItems.map(it => `
+            : dayItems.map(it => editingId === it.id ? `
+                <form class="item-row" data-edit-form="${it.id}" style="flex-direction:column;align-items:stretch;gap:8px;background:var(--accent-soft);border:1px solid var(--accent);">
+                  <input type="text" data-edit-title value="${escapeHtml(it.title)}" required style="width:100%;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:8px;padding:7px 9px;font-family:inherit;outline:none;">
+                  <input type="text" data-edit-memo value="${escapeHtml(it.memo || "")}" placeholder="메모 (선택)" style="width:100%;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:8px;padding:7px 9px;font-family:inherit;outline:none;">
+                  <div style="display:flex;justify-content:flex-end;gap:6px;">
+                    <button class="btn btn-soft btn-sm" data-edit-cancel type="button">취소</button>
+                    <button class="btn btn-primary btn-sm" type="submit">저장</button>
+                  </div>
+                </form>
+              ` : `
                 <div class="item-row ${it.done ? "done" : ""}">
                   <div class="item-left">
                     <input class="item-check" type="checkbox" ${it.done ? "checked" : ""} data-toggle="${it.id}">
-                    <div>
+                    <div data-start-edit="${it.id}" style="flex:1;cursor:pointer;">
                       <div class="item-title">${escapeHtml(it.title)}</div>
                       ${it.memo ? `<div class="item-meta">${escapeHtml(it.memo)}</div>` : ""}
                     </div>
@@ -604,6 +614,41 @@ Script.complete();`;
         }
       });
     });
+
+    root.querySelectorAll("[data-start-edit]").forEach(el => {
+      el.addEventListener("click", () => {
+        editingId = el.dataset.startEdit;
+        render();
+      });
+    });
+
+    const editForm = root.querySelector("[data-edit-form]");
+    if (editForm) {
+      editForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const id = editForm.dataset.editForm;
+        const newTitle = editForm.querySelector("[data-edit-title]").value.trim();
+        const newMemo = editForm.querySelector("[data-edit-memo]").value.trim();
+        if (!newTitle) return;
+        const list = loadItems();
+        const target = list.find(x => x.id === id);
+        if (target) {
+          target.title = newTitle;
+          target.memo = newMemo;
+          editingId = null;
+          await saveItems(list);
+          render();
+        }
+      });
+    }
+
+    const cancelEditBtn = root.querySelector("[data-edit-cancel]");
+    if (cancelEditBtn) {
+      cancelEditBtn.addEventListener("click", () => {
+        editingId = null;
+        render();
+      });
+    }
 
     root.querySelectorAll("[data-del]").forEach(btn => {
       btn.addEventListener("click", async () => {
