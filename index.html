@@ -346,8 +346,13 @@
     display: flex;
     gap: 5px;
     overflow-x: auto;
+    flex: 1;
+    min-width: 0;
+    scrollbar-width: none;
   }
+  .filter-bar::-webkit-scrollbar { display: none; }
   .chip {
+    flex-shrink: 0;
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--text-2);
@@ -509,6 +514,7 @@
 
   let liveRates = (window.initialData && window.initialData.rates) ? window.initialData.rates : null;
   let liveTradedAt = (window.initialData && window.initialData.traded_at) ? window.initialData.traded_at : "";
+  let liveRateSource = (window.initialData && window.initialData.rates) ? "신한 트래블" : "국제 기준";
   let isRefreshingRate = false;
 
   const CAT_ICONS = {
@@ -586,6 +592,7 @@
         if (data && data.rates) {
           liveRates = data.rates;
           liveTradedAt = data.traded_at || "";
+          liveRateSource = "신한 트래블";
           updated = true;
         }
       }
@@ -607,6 +614,7 @@
               KRW: 1.0
             };
             liveTradedAt = "실시간 시세";
+            liveRateSource = "국제 기준";
           }
         }
       } catch (_) {}
@@ -744,7 +752,7 @@
     const rate = getRate(trip);
     const items = loadExpenses(trip.id);
 
-    let totalKrw = 0, sharedKrw = 0, paidKrw = 0, plannedKrw = 0, cashForeign = 0;
+    let totalKrw = 0, sharedKrw = 0, cashForeign = 0;
     const catMap = {};
     const paidBy = {}, owedBy = {};
     trip.members.forEach(m => { paidBy[m] = 0; owedBy[m] = 0; });
@@ -752,8 +760,6 @@
     for (const it of items) {
       const k = toKrw(it.amount, it.currency, rate, cur.unit);
       totalKrw += k;
-      if (it.paid) paidKrw += k;
-      else plannedKrw += k;
       if (it.method === "현금" && it.currency === cur.code) cashForeign += it.amount;
 
       catMap[it.category] = (catMap[it.category] || 0) + k;
@@ -773,10 +779,44 @@
     const n = trip.members.length;
     const perPerson = Math.round(sharedKrw / n);
 
+    function extractTripDates(periodStr) {
+      const out = [];
+      if (!periodStr) return out;
+      const m = periodStr.match(/(?:(\d{4})[.\-\/])?(\d{1,2})[.\-\/](\d{1,2})\s*[~\-–]\s*(?:(\d{4})[.\-\/])?(?:(\d{1,2})[.\-\/])?(\d{1,2})/);
+      if (!m) return out;
+      const nowY = new Date().getFullYear();
+      const y1 = m[1] ? parseInt(m[1], 10) : nowY;
+      const m1 = parseInt(m[2], 10);
+      const d1 = parseInt(m[3], 10);
+      const y2 = m[4] ? parseInt(m[4], 10) : y1;
+      const m2 = m[5] ? parseInt(m[5], 10) : m1;
+      const d2 = parseInt(m[6], 10);
+      const start = new Date(y1, m1 - 1, d1);
+      const end = new Date(y2, m2 - 1, d2);
+      if (isNaN(start.getTime()) || isNaN(end.getTime()) || end < start) return out;
+      const diffDays = Math.round((end - start) / 86400000);
+      if (diffDays > 30) return out;
+      for (let i = 0; i <= diffDays; i++) {
+        const dt = new Date(start.getTime() + i * 86400000);
+        out.push(`${dt.getMonth() + 1}/${dt.getDate()}`);
+      }
+      return out;
+    }
+
+    const dateSet = new Set(extractTripDates(trip.dates));
+    items.forEach(it => {
+      const d = (it.date || "").trim();
+      if (d) dateSet.add(d);
+    });
+    const dateChips = Array.from(dateSet).sort((a, b) => a.localeCompare(b, "ko"));
+
+    if (activeFilter.startsWith("date:") && !dateSet.has(activeFilter.slice(5))) {
+      activeFilter = "all";
+    }
+
     const filtered = items.filter(it => {
-      if (activeFilter === "paid") return it.paid;
-      if (activeFilter === "planned") return !it.paid;
       if (activeFilter === "cash") return it.method === "현금";
+      if (activeFilter.startsWith("date:")) return ((it.date || "").trim() || "날짜 미지정") === activeFilter.slice(5);
       return true;
     });
 
@@ -829,10 +869,10 @@
           </div>
         </div>
         <div class="sum-meta">
-          <div class="mono">완료 ${fmtKrw(paidKrw)} · 예정 ${fmtKrw(plannedKrw)}</div>
+          <div class="mono">총 ${items.length}건 기록됨</div>
           ${cur.code !== "KRW" ? `
             <div class="rate-pill">
-              <span class="mono">신한 트래블 · ${cur.unit}${cur.symbol === "¥" ? "엔" : cur.code} = ${rate.toLocaleString("ko-KR")}원</span>
+              <span class="mono">${liveRateSource} · ${cur.unit}${cur.symbol === "¥" ? "엔" : cur.code} = ${rate.toLocaleString("ko-KR")}원</span>
               <span style="opacity:0.75;">(${formatTradedTime(liveTradedAt)})</span>
               <button class="rate-refresh" id="refreshRateBtn" type="button" title="환율 새로고침">${isRefreshingRate ? "···" : "↻"}</button>
             </div>
@@ -850,8 +890,7 @@
           <div class="ledger-toolbar">
             <div class="filter-bar">
               <button class="chip ${activeFilter === "all" ? "active" : ""}" data-filter="all" type="button">전체</button>
-              <button class="chip ${activeFilter === "planned" ? "active" : ""}" data-filter="planned" type="button">예정</button>
-              <button class="chip ${activeFilter === "paid" ? "active" : ""}" data-filter="paid" type="button">완료</button>
+              ${dateChips.map(d => `<button class="chip ${activeFilter === `date:${d}` ? "active" : ""}" data-filter="date:${escapeHtml(d)}" type="button">${escapeHtml(d)}</button>`).join("")}
               <button class="chip ${activeFilter === "cash" ? "active" : ""}" data-filter="cash" type="button">현금</button>
             </div>
             <button class="btn btn-primary btn-sm" id="toggleFormBtn" type="button">+ 내역 추가</button>
@@ -947,10 +986,9 @@
                           const isOpen = expandedId === it.id;
                           const isDelConfirm = confirmDeleteId === it.id;
                           return `
-                            <div class="exp-row ${it.paid ? "is-paid" : ""}" data-row="${it.id}">
+                            <div class="exp-row" data-row="${it.id}">
                               <div class="exp-main">
                                 <div class="exp-left">
-                                  <input class="exp-check" type="checkbox" ${it.paid ? "checked" : ""} data-toggle="${it.id}">
                                   <div>
                                     <div class="exp-title">${CAT_ICONS[it.category] || "📌"} ${escapeHtml(it.title)}</div>
                                     <div class="exp-sub">
@@ -966,8 +1004,7 @@
                                 </div>
                               </div>
                               ${isOpen ? `
-                                <div class="exp-drawer">
-                                  <span>${it.paid ? "결제 완료" : "현장·예정 지출"}</span>
+                                <div class="exp-drawer" style="justify-content:flex-end;">
                                   <div style="display:flex;gap:6px;">
                                     ${isDelConfirm
                                       ? `<button class="btn btn-danger-soft btn-sm" data-del-confirm="${it.id}" type="button">삭제 확인</button>
@@ -1037,39 +1074,15 @@
               }).join("")}
             </div>
           </section>
-
-          <section class="card">
-            <div class="card-head">
-              <h2 class="card-title">카테고리별 비중</h2>
-            </div>
-            <div class="cat-list">
-              ${catEntries.length === 0 || totalKrw === 0
-                ? `<div style="color:var(--text-3);font-size:13px;">내역을 추가하면 비중이 표시돼요.</div>`
-                : catEntries.map(([cat, val]) => {
-                    const pct = Math.round((val / totalKrw) * 100);
-                    return `
-                      <div>
-                        <div class="cat-top">
-                          <span>${CAT_ICONS[cat] || "📌"} ${escapeHtml(cat)}</span>
-                          <span class="mono"><strong>${fmtKrw(val)}</strong> <span style="color:var(--text-2);">(${pct}%)</span></span>
-                        </div>
-                        <div class="cat-bar-bg"><div class="cat-bar-fill" style="width:${pct}%"></div></div>
-                      </div>
-                    `;
-                  }).join("")
-              }
-            </div>
-          </section>
         </div>
       </div>
     `;
 
     // CSV link
-    const header = ["날짜", "항목명", "카테고리", "통화", "원금", "원화환산", "결제수단", "결제자", "정산", "상태", "메모"];
+    const header = ["날짜", "항목명", "카테고리", "통화", "원금", "원화환산", "결제수단", "결제자", "정산", "메모"];
     const rows = items.map(it => [
       it.date || "", it.title, it.category, it.currency, it.amount,
-      toKrw(it.amount, it.currency, rate, cur.unit), it.method, it.payer, it.split,
-      it.paid ? "결제완료" : "예정", it.note || ""
+      toKrw(it.amount, it.currency, rate, cur.unit), it.method, it.payer, it.split, it.note || ""
     ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(","));
     const csv = "\uFEFF" + [header.join(","), ...rows].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -1151,6 +1164,10 @@
         showForm = true;
       }
       render();
+      if (showForm && !editingId && activeFilter.startsWith("date:")) {
+        const dateInput = document.getElementById("expDate");
+        if (dateInput && !dateInput.value) dateInput.value = activeFilter.slice(5);
+      }
     });
 
     document.getElementById("closeFormBtn").addEventListener("click", () => {
