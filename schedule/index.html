@@ -161,6 +161,8 @@
     display: flex;
     justify-content: flex-start;
     align-items: center;
+    gap: 2px;
+    overflow: hidden;
     font-family: inherit;
     color: var(--text);
   }
@@ -243,6 +245,7 @@
     width: 21px;
     height: 21px;
     border-radius: 999px;
+    flex-shrink: 0;
   }
   .cal-num-btn.today .cal-num {
     background: var(--accent);
@@ -252,7 +255,7 @@
   .cal-num-btn.sat .cal-num { color: var(--accent); }
   .cal-num-btn.today.sun .cal-num, .cal-num-btn.today.sat .cal-num, .cal-num-btn.today.hol .cal-num { color: #fff; }
   .cal-hol-label {
-    font-size: 9px;
+    font-size: 8.5px;
     line-height: 1.1;
     color: var(--red);
     font-weight: 700;
@@ -260,8 +263,7 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    padding: 0 4px;
-    margin-bottom: 1px;
+    min-width: 0;
   }
   .cal-ev {
     font-size: 10.5px;
@@ -765,12 +767,7 @@ Script.complete();`;
                       c.dow === 6 ? "sat" : "",
                       hol ? "hol" : ""
                     ].filter(Boolean).join(" ");
-                    return `
-                      <div style="display:flex;flex-direction:column;align-items:stretch;">
-                        <button class="${nCls}" data-day="${c.iso}" type="button"><span class="cal-num">${c.d}</span></button>
-                        ${hol ? `<div class="cal-hol-label">${escapeHtml(hol)}</div>` : ""}
-                      </div>
-                    `;
+                    return `<button class="${nCls}" data-day="${c.iso}" type="button"><span class="cal-num">${c.d}</span>${hol ? `<span class="cal-hol-label">${escapeHtml(hol)}</span>` : ""}</button>`;
                   }).join("")}
                 </div>
                 ${multiBars.length > 0 ? `
