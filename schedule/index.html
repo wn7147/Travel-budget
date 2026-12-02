@@ -455,7 +455,7 @@
   let viewMonth = parseInt(selectedDate.slice(5, 7), 10); // 1-12
   let showWidgetModal = false;
   let widgetCopied = false;
-  let widgetMode = "todo"; // todo | calendar
+  let widgetMode = "calendar"; // calendar | todo
   let activeMenuTab = sessionStorage.getItem("sched_menu_tab") || "calendar"; // calendar | todo
   let editingId = null;
   let showRangeOpt = false;
@@ -710,8 +710,8 @@ Script.complete();`;
             <button class="btn btn-soft btn-sm" id="closeWidgetBtn" type="button">닫기</button>
           </div>
           <div style="display:flex;gap:6px;margin-bottom:8px;">
+            <button class="btn ${widgetMode === "calendar" ? "btn-primary" : "btn-soft"} btn-sm" id="wModeCalBtn" type="button">📅 잠금화면 달력 코드</button>
             <button class="btn ${widgetMode === "todo" ? "btn-primary" : "btn-soft"} btn-sm" id="wModeTodoBtn" type="button">📋 투두 위젯 코드</button>
-            <button class="btn ${widgetMode === "calendar" ? "btn-primary" : "btn-soft"} btn-sm" id="wModeCalBtn" type="button">📅 달력 위젯 코드</button>
           </div>
           <ol style="margin:0 0 10px;padding-left:18px;font-size:12.5px;color:var(--text-2);line-height:1.6;">
             <li>앱스토어에서 무료 앱 <strong>Scriptable</strong> 설치</li>
