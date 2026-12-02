@@ -1,0 +1,1312 @@
+<!DOCTYPE html>
+<html lang="ko" data-wide>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>여행 경비 계산기 · 가계부</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f6f8;
+    --surface: #ffffff;
+    --surface-2: #f0f2f5;
+    --text: #14171d;
+    --text-2: #5f6876;
+    --text-3: #8f98a8;
+    --border: rgba(20, 23, 29, 0.08);
+    --accent: #2563eb;
+    --accent-soft: rgba(37, 99, 235, 0.1);
+    --green: #16a34a;
+    --green-soft: rgba(22, 163, 74, 0.12);
+    --amber: #d97706;
+    --amber-soft: rgba(217, 119, 6, 0.12);
+    --red: #dc2626;
+    --red-soft: rgba(220, 38, 38, 0.1);
+    --shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    --radius: 16px;
+    --font-sans: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e1014;
+      --surface: #171a21;
+      --surface-2: #21252f;
+      --text: #f3f5f8;
+      --text-2: #a0a8b8;
+      --text-3: #6c7484;
+      --border: rgba(255, 255, 255, 0.08);
+      --accent: #60a5fa;
+      --accent-soft: rgba(96, 165, 250, 0.15);
+      --green: #4ade80;
+      --green-soft: rgba(74, 222, 128, 0.14);
+      --amber: #fbbf24;
+      --amber-soft: rgba(251, 191, 36, 0.14);
+      --red: #f87171;
+      --red-soft: rgba(248, 113, 113, 0.14);
+      --shadow: none;
+    }
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.45;
+    padding: 14px 14px calc(30px + env(safe-area-inset-bottom));
+  }
+
+  .app { max-width: 1080px; margin: 0 auto; }
+
+  .mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  header h1 {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 750;
+    letter-spacing: -0.02em;
+  }
+  header p {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+
+  .trip-tabs {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    margin-bottom: 12px;
+    scrollbar-width: none;
+    align-items: center;
+  }
+  .trip-tabs::-webkit-scrollbar { display: none; }
+
+  .trip-tab {
+    flex: 0 0 auto;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-2);
+    padding: 7px 13px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .trip-tab.active {
+    background: var(--text);
+    border-color: var(--text);
+    color: var(--surface);
+  }
+  .trip-tab.add-tab {
+    background: var(--accent-soft);
+    border-color: transparent;
+    color: var(--accent);
+  }
+
+  /* Buttons */
+  .btn {
+    border: none;
+    border-radius: 10px;
+    padding: 9px 14px;
+    font-size: 13.5px;
+    font-weight: 650;
+    font-family: inherit;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    text-decoration: none;
+  }
+  .btn:active { opacity: 0.78; }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-soft { background: var(--surface-2); color: var(--text); }
+  .btn-danger-soft { background: var(--red-soft); color: var(--red); }
+  .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    box-shadow: var(--shadow);
+  }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .card-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  .form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .form-full { grid-column: 1 / -1; }
+
+  .input-box label {
+    display: block;
+    font-size: 11.5px;
+    color: var(--text-2);
+    margin-bottom: 4px;
+    font-weight: 600;
+  }
+  .input-box input, .input-box select {
+    width: 100%;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    border-radius: 10px;
+    padding: 9px 10px;
+    font-size: 14px;
+    font-family: inherit;
+    outline: none;
+  }
+  .input-box input:focus, .input-box select:focus {
+    border-color: var(--accent);
+    background: var(--surface);
+  }
+
+  /* Welcome / Create Trip */
+  .welcome-wrap {
+    max-width: 520px;
+    margin: 24px auto;
+  }
+  .welcome-hero {
+    text-align: center;
+    margin-bottom: 18px;
+  }
+  .welcome-hero .emoji {
+    font-size: 40px;
+    margin-bottom: 6px;
+  }
+  .welcome-hero h2 {
+    margin: 0 0 4px;
+    font-size: 20px;
+    font-weight: 750;
+  }
+  .welcome-hero p {
+    margin: 0;
+    font-size: 13.5px;
+    color: var(--text-2);
+  }
+
+  /* Summary Card */
+  .summary-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    margin-bottom: 12px;
+    box-shadow: var(--shadow);
+  }
+  .sum-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+  .sum-label {
+    font-size: 12px;
+    color: var(--text-2);
+    margin-bottom: 2px;
+  }
+  .sum-total {
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+  }
+  .sum-per {
+    font-size: 16.5px;
+    font-weight: 750;
+    color: var(--accent);
+    text-align: right;
+  }
+  .sum-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+    font-size: 12.5px;
+    color: var(--text-2);
+  }
+
+  .rate-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    padding: 5px 10px;
+    border-radius: 8px;
+    font-weight: 600;
+    font-size: 12px;
+  }
+  .rate-refresh {
+    border: none;
+    background: transparent;
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    padding: 0 2px;
+    font-family: inherit;
+  }
+
+  /* View Switcher */
+  .view-switch {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    background: var(--surface-2);
+    padding: 4px;
+    border-radius: 12px;
+    margin-bottom: 12px;
+  }
+  .view-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    padding: 8px;
+    border-radius: 9px;
+    font-size: 13.5px;
+    font-weight: 650;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .view-btn.active {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .panel-hidden { display: none; }
+
+  @media (min-width: 860px) {
+    .view-switch { display: none; }
+    .panel-hidden { display: flex !important; }
+    .layout {
+      grid-template-columns: 1fr 350px;
+      align-items: start;
+      gap: 16px;
+    }
+    .tools-col {
+      position: sticky;
+      top: 14px;
+    }
+  }
+
+  .ledger-col, .tools-col {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .ledger-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .filter-bar {
+    display: flex;
+    gap: 5px;
+    overflow-x: auto;
+  }
+  .chip {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-2);
+    padding: 6px 11px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+  .chip.active {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+  }
+
+  /* Day Groups */
+  .day-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    box-shadow: var(--shadow);
+  }
+  .day-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 15px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+  }
+  .day-title { font-size: 13.5px; font-weight: 750; }
+  .day-sum { font-size: 13.5px; font-weight: 750; }
+
+  .exp-row {
+    padding: 11px 15px;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+  }
+  .exp-row:last-child { border-bottom: none; }
+  .exp-row.is-paid .exp-title { color: var(--text-2); }
+
+  .exp-main {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .exp-left {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-width: 0;
+  }
+  .exp-check {
+    width: 18px;
+    height: 18px;
+    margin-top: 2px;
+    accent-color: var(--accent);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .exp-title { font-size: 14.5px; font-weight: 600; word-break: keep-all; }
+  .exp-sub { margin-top: 2px; font-size: 12px; color: var(--text-2); }
+  .cash-dot { color: var(--amber); font-weight: 700; }
+
+  .exp-right { text-align: right; flex-shrink: 0; }
+  .exp-krw { font-size: 14.5px; font-weight: 700; }
+  .exp-foreign { font-size: 11.5px; color: var(--text-2); }
+
+  .exp-drawer {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+
+  .form-card { display: none; }
+  .form-card.open { display: block; }
+
+  .calc-grid {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 8px;
+    align-items: center;
+  }
+  .calc-arrow { padding-top: 18px; color: var(--text-3); font-weight: 700; }
+  .calc-split {
+    margin-top: 10px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 12.5px;
+    color: var(--text-2);
+    background: var(--surface-2);
+    padding: 8px 10px;
+    border-radius: 9px;
+  }
+
+  .settle-list { display: flex; flex-direction: column; gap: 7px; }
+  .settle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 11px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    font-size: 13px;
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 650;
+  }
+  .badge-green { background: var(--green-soft); color: var(--green); }
+  .badge-amber { background: var(--amber-soft); color: var(--amber); }
+  .badge-gray { background: var(--surface); color: var(--text-2); }
+
+  .cat-list { display: flex; flex-direction: column; gap: 8px; }
+  .cat-top { display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 3px; }
+  .cat-bar-bg { height: 6px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
+  .cat-bar-fill { height: 100%; background: var(--accent); border-radius: 999px; }
+
+  .empty-state {
+    text-align: center;
+    padding: 32px 14px;
+    color: var(--text-2);
+    font-size: 13.5px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+</style>
+</head>
+<body>
+<div class="app" id="appRoot"></div>
+
+<script>
+(function () {
+  const CURRENCIES = {
+    JPY: { code: "JPY", symbol: "¥", label: "일본 엔 (JPY)", unit: 100, defaultRate: 824.33 },
+    USD: { code: "USD", symbol: "$", label: "미국 달러 (USD)", unit: 1, defaultRate: 1325.70 },
+    EUR: { code: "EUR", symbol: "€", label: "유럽 유로 (EUR)", unit: 1, defaultRate: 1439.40 },
+    THB: { code: "THB", symbol: "฿", label: "태국 바트 (THB)", unit: 1, defaultRate: 38.96 },
+    TWD: { code: "TWD", symbol: "NT$", label: "대만 달러 (TWD)", unit: 1, defaultRate: 40.21 },
+    VND: { code: "VND", symbol: "₫", label: "베트남 동 (VND)", unit: 100, defaultRate: 5.05 },
+    KRW: { code: "KRW", symbol: "₩", label: "국내 여행 (KRW)", unit: 1, defaultRate: 1 }
+  };
+
+  let liveRates = (window.initialData && window.initialData.rates) ? window.initialData.rates : null;
+  let liveTradedAt = (window.initialData && window.initialData.traded_at) ? window.initialData.traded_at : "";
+  let isRefreshingRate = false;
+
+  const CAT_ICONS = {
+    "항공": "✈️",
+    "숙소": "🏨",
+    "식비": "🍽️",
+    "교통": "🚌",
+    "쇼핑": "🛍️",
+    "투어/기타": "🎫"
+  };
+
+  let activeTripId = sessionStorage.getItem("active_trip_id") || null;
+  let activeView = sessionStorage.getItem("active_view") || "ledger";
+  let activeFilter = "all";
+  let showCreateTrip = false;
+  let showForm = false;
+  let editingId = null;
+  let expandedId = null;
+  let confirmDeleteId = null;
+  let confirmDeleteTrip = false;
+
+  function loadTrips() {
+    const trips = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith("trip_meta_")) {
+        try {
+          const t = JSON.parse(localStorage.getItem(k));
+          if (t && t.id) trips.push(t);
+        } catch (_) {}
+      }
+    }
+    trips.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    return trips;
+  }
+
+  function saveTripMeta(trip) {
+    localStorage.setItem("trip_meta_" + trip.id, JSON.stringify(trip));
+  }
+
+  function removeTripCompletely(tripId) {
+    localStorage.removeItem("trip_meta_" + tripId);
+    localStorage.removeItem("rate_" + tripId);
+    const toRemove = [];
+    const prefix = "exp_" + tripId + "_";
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(prefix)) toRemove.push(k);
+    }
+    toRemove.forEach(k => localStorage.removeItem(k));
+  }
+
+  function getRate(trip) {
+    if (liveRates && typeof liveRates[trip.currency] === "number" && liveRates[trip.currency] > 0) {
+      return liveRates[trip.currency];
+    }
+    return (CURRENCIES[trip.currency] || CURRENCIES.JPY).defaultRate;
+  }
+
+  function formatTradedTime(isoStr) {
+    if (!isoStr) return "실시간";
+    const m = isoStr.match(/T(\d{2}:\d{2})/);
+    return m ? `${m[1]} 고시` : "실시간";
+  }
+
+  async function refreshLiveRates() {
+    if (isRefreshingRate) return;
+    isRefreshingRate = true;
+    render();
+    let updated = false;
+    try {
+      const resp = await fetch("api/rates");
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data && data.rates) {
+          liveRates = data.rates;
+          liveTradedAt = data.traded_at || "";
+          updated = true;
+        }
+      }
+    } catch (_) {}
+    if (!updated) {
+      try {
+        const resp = await fetch("https://open.er-api.com/v6/latest/KRW");
+        if (resp.ok) {
+          const data = await resp.json();
+          const r = data && data.rates;
+          if (r) {
+            liveRates = {
+              JPY: r.JPY ? +(100 / r.JPY).toFixed(2) : 824.33,
+              USD: r.USD ? +(1 / r.USD).toFixed(2) : 1325.70,
+              EUR: r.EUR ? +(1 / r.EUR).toFixed(2) : 1439.40,
+              THB: r.THB ? +(1 / r.THB).toFixed(2) : 38.96,
+              TWD: r.TWD ? +(1 / r.TWD).toFixed(2) : 40.21,
+              VND: r.VND ? +(100 / r.VND).toFixed(2) : 5.05,
+              KRW: 1.0
+            };
+            liveTradedAt = "실시간 시세";
+          }
+        }
+      } catch (_) {}
+    }
+    isRefreshingRate = false;
+    render();
+  }
+  if (!window.initialData) {
+    setTimeout(refreshLiveRates, 50);
+  }
+
+  function loadExpenses(tripId) {
+    const list = [];
+    const prefix = "exp_" + tripId + "_";
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(prefix)) {
+        try {
+          const it = JSON.parse(localStorage.getItem(k));
+          if (it && it.id) list.push(it);
+        } catch (_) {}
+      }
+    }
+    list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    return list;
+  }
+
+  function saveExpense(tripId, item) {
+    localStorage.setItem("exp_" + tripId + "_" + item.id, JSON.stringify(item));
+  }
+
+  function deleteExpense(tripId, itemId) {
+    localStorage.removeItem("exp_" + tripId + "_" + itemId);
+  }
+
+  function toKrw(amount, currency, rate, unit) {
+    if (currency === "KRW") return Math.round(amount);
+    return Math.round(amount * (rate / (unit || 1)));
+  }
+
+  function fmtKrw(n) {
+    return "₩" + Math.round(n).toLocaleString("ko-KR");
+  }
+
+  function fmtForeign(n, symbol) {
+    return symbol + Math.round(n).toLocaleString("ko-KR");
+  }
+
+  function escapeHtml(str) {
+    return String(str || "").replace(/[&<>"']/g, s => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
+    }[s]));
+  }
+
+  function renderCreateTripScreen(hasExisting) {
+    const root = document.getElementById("appRoot");
+    root.innerHTML = `
+      <div class="welcome-wrap">
+        <div class="welcome-hero">
+          <div class="emoji">🧳</div>
+          <h2>새 여행 만들기</h2>
+          <p>여행 정보를 입력하면 날짜별 가계부와 환율·N빵 정산이 바로 시작돼요.</p>
+        </div>
+        <section class="card">
+          <form id="createTripForm" class="form-grid">
+            <div class="input-box form-full">
+              <label for="newTripName">여행 이름</label>
+              <input id="newTripName" type="text" required placeholder="예: 오사카 3박 4일, 제주도 가족여행">
+            </div>
+            <div class="input-box">
+              <label for="newTripDates">여행 기간 (선택)</label>
+              <input id="newTripDates" type="text" placeholder="예: 12/24 ~ 12/26">
+            </div>
+            <div class="input-box">
+              <label for="newTripCurrency">현지 통화</label>
+              <select id="newTripCurrency">
+                ${Object.values(CURRENCIES).map(c => `<option value="${c.code}">${c.label}</option>`).join("")}
+              </select>
+            </div>
+            <div class="input-box form-full">
+              <label for="newTripMembers">함께 가는 사람 (쉼표로 구분)</label>
+              <input id="newTripMembers" type="text" required value="나, 동행1" placeholder="예: 나, 친구1, 친구2">
+            </div>
+            <div class="form-full" style="display:flex;gap:8px;margin-top:4px;">
+              ${hasExisting ? `<button class="btn btn-soft" id="cancelCreateTrip" type="button" style="flex:1;">취소</button>` : ""}
+              <button class="btn btn-primary" type="submit" style="flex:2;">여행 시작하기</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    `;
+
+    if (hasExisting) {
+      document.getElementById("cancelCreateTrip").addEventListener("click", () => {
+        showCreateTrip = false;
+        render();
+      });
+    }
+
+    document.getElementById("createTripForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const name = document.getElementById("newTripName").value.trim();
+      const dates = document.getElementById("newTripDates").value.trim();
+      const currency = document.getElementById("newTripCurrency").value;
+      const rawMembers = document.getElementById("newTripMembers").value
+        .split(",")
+        .map(s => s.trim())
+        .filter(Boolean);
+      const members = rawMembers.length > 0 ? Array.from(new Set(rawMembers)) : ["나"];
+      const id = "t_" + Date.now() + "_" + Math.random().toString(36).slice(2, 5);
+      const trip = { id, name, dates, currency, members, createdAt: Date.now() };
+      saveTripMeta(trip);
+      activeTripId = id;
+      sessionStorage.setItem("active_trip_id", id);
+      showCreateTrip = false;
+      showForm = false;
+      render();
+    });
+  }
+
+  function render() {
+    const trips = loadTrips();
+    if (trips.length === 0 || showCreateTrip) {
+      renderCreateTripScreen(trips.length > 0);
+      return;
+    }
+
+    if (!activeTripId || !trips.some(t => t.id === activeTripId)) {
+      activeTripId = trips[0].id;
+      sessionStorage.setItem("active_trip_id", activeTripId);
+    }
+
+    const trip = trips.find(t => t.id === activeTripId);
+    const cur = CURRENCIES[trip.currency] || CURRENCIES.JPY;
+    const rate = getRate(trip);
+    const items = loadExpenses(trip.id);
+
+    let totalKrw = 0, sharedKrw = 0, paidKrw = 0, plannedKrw = 0, cashForeign = 0;
+    const catMap = {};
+    const paidBy = {}, owedBy = {};
+    trip.members.forEach(m => { paidBy[m] = 0; owedBy[m] = 0; });
+
+    for (const it of items) {
+      const k = toKrw(it.amount, it.currency, rate, cur.unit);
+      totalKrw += k;
+      if (it.paid) paidKrw += k;
+      else plannedKrw += k;
+      if (it.method === "현금" && it.currency === cur.code) cashForeign += it.amount;
+
+      catMap[it.category] = (catMap[it.category] || 0) + k;
+
+      if (it.split !== "exclude") {
+        sharedKrw += k;
+        if (paidBy[it.payer] !== undefined) paidBy[it.payer] += k;
+        if (it.split === "equal") {
+          const share = k / trip.members.length;
+          trip.members.forEach(m => { owedBy[m] += share; });
+        } else if (it.split === "personal") {
+          if (owedBy[it.payer] !== undefined) owedBy[it.payer] += k;
+        }
+      }
+    }
+
+    const n = trip.members.length;
+    const perPerson = Math.round(sharedKrw / n);
+
+    const filtered = items.filter(it => {
+      if (activeFilter === "paid") return it.paid;
+      if (activeFilter === "planned") return !it.paid;
+      if (activeFilter === "cash") return it.method === "현금";
+      return true;
+    });
+
+    // Group by date string
+    const groups = new Map();
+    for (const it of filtered) {
+      const key = (it.date || "").trim() || "날짜 미지정";
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(it);
+    }
+    const sortedKeys = Array.from(groups.keys()).sort((a, b) => {
+      if (a === "날짜 미지정") return 1;
+      if (b === "날짜 미지정") return -1;
+      return a.localeCompare(b, "ko");
+    });
+
+    const catEntries = Object.entries(catMap).sort((a, b) => b[1] - a[1]);
+
+    const root = document.getElementById("appRoot");
+    root.innerHTML = `
+      <header>
+        <div>
+          <h1>여행 경비 가계부</h1>
+          <p>${escapeHtml(trip.dates ? `${trip.dates} · ` : "")}${escapeHtml(trip.members.join(" · "))}</p>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <a id="csvDownload" class="btn btn-soft btn-sm" download="${trip.id}.csv" href="#">CSV</a>
+          ${confirmDeleteTrip
+            ? `<button class="btn btn-danger-soft btn-sm" id="confirmDelTripBtn" type="button">삭제 확인</button>
+               <button class="btn btn-soft btn-sm" id="cancelDelTripBtn" type="button">취소</button>`
+            : `<button class="btn btn-soft btn-sm" id="delTripBtn" type="button">여행 삭제</button>`
+          }
+        </div>
+      </header>
+
+      <div class="trip-tabs">
+        ${trips.map(t => `<button class="trip-tab ${t.id === activeTripId ? "active" : ""}" data-trip="${t.id}" type="button">${escapeHtml(t.name)}</button>`).join("")}
+        <button class="trip-tab add-tab" id="addTripBtn" type="button">+ 새 여행</button>
+      </div>
+
+      <section class="summary-card">
+        <div class="sum-top">
+          <div>
+            <div class="sum-label">총 예상·지출</div>
+            <div class="sum-total mono">${fmtKrw(totalKrw)}</div>
+          </div>
+          <div>
+            <div class="sum-label" style="text-align:right;">1인당 부담 (${n}인)</div>
+            <div class="sum-per mono">${fmtKrw(perPerson)}</div>
+          </div>
+        </div>
+        <div class="sum-meta">
+          <div class="mono">완료 ${fmtKrw(paidKrw)} · 예정 ${fmtKrw(plannedKrw)}</div>
+          ${cur.code !== "KRW" ? `
+            <div class="rate-pill">
+              <span class="mono">신한 트래블 · ${cur.unit}${cur.symbol === "¥" ? "엔" : cur.code} = ${rate.toLocaleString("ko-KR")}원</span>
+              <span style="opacity:0.75;">(${formatTradedTime(liveTradedAt)})</span>
+              <button class="rate-refresh" id="refreshRateBtn" type="button" title="환율 새로고침">${isRefreshingRate ? "···" : "↻"}</button>
+            </div>
+          ` : `<span class="badge badge-gray">원화 기준</span>`}
+        </div>
+      </section>
+
+      <div class="view-switch">
+        <button class="view-btn ${activeView === "ledger" ? "active" : ""}" id="tabLedgerBtn" type="button">📅 날짜별 내역</button>
+        <button class="view-btn ${activeView === "tools" ? "active" : ""}" id="tabToolsBtn" type="button">💱 계산기 · 정산</button>
+      </div>
+
+      <div class="layout">
+        <div class="ledger-col ${activeView === "tools" ? "panel-hidden" : ""}">
+          <div class="ledger-toolbar">
+            <div class="filter-bar">
+              <button class="chip ${activeFilter === "all" ? "active" : ""}" data-filter="all" type="button">전체</button>
+              <button class="chip ${activeFilter === "planned" ? "active" : ""}" data-filter="planned" type="button">예정</button>
+              <button class="chip ${activeFilter === "paid" ? "active" : ""}" data-filter="paid" type="button">완료</button>
+              <button class="chip ${activeFilter === "cash" ? "active" : ""}" data-filter="cash" type="button">현금</button>
+            </div>
+            <button class="btn btn-primary btn-sm" id="toggleFormBtn" type="button">+ 내역 추가</button>
+          </div>
+
+          <section class="card form-card ${showForm ? "open" : ""}" id="formCard">
+            <div class="card-head">
+              <h2 class="card-title">${editingId ? "지출 내역 수정" : "지출 내역 추가"}</h2>
+              <button class="btn btn-soft btn-sm" id="closeFormBtn" type="button">닫기</button>
+            </div>
+            <form id="expenseForm" class="form-grid">
+              <div class="input-box form-full">
+                <label for="expTitle">항목명</label>
+                <input id="expTitle" type="text" required placeholder="예: 점심 라멘, 숙소, 공항버스">
+              </div>
+              <div class="input-box">
+                <label for="expAmount">금액</label>
+                <input id="expAmount" class="mono" type="number" step="any" min="0" required placeholder="5000">
+              </div>
+              <div class="input-box">
+                <label for="expCurrency">통화</label>
+                <select id="expCurrency">
+                  ${cur.code !== "KRW" ? `<option value="${cur.code}">${cur.code} (${cur.symbol})</option>` : ""}
+                  <option value="KRW">KRW (₩)</option>
+                </select>
+              </div>
+              <div class="input-box">
+                <label for="expDate">날짜 / 일차</label>
+                <input id="expDate" type="text" placeholder="예: 12/24 (1일차)">
+              </div>
+              <div class="input-box">
+                <label for="expCategory">카테고리</label>
+                <select id="expCategory">
+                  <option value="식비">🍽️ 식비</option>
+                  <option value="숙소">🏨 숙소</option>
+                  <option value="항공">✈️ 항공</option>
+                  <option value="교통">🚌 교통</option>
+                  <option value="쇼핑">🛍️ 쇼핑</option>
+                  <option value="투어/기타">🎫 투어/기타</option>
+                </select>
+              </div>
+              <div class="input-box">
+                <label for="expMethod">결제수단</label>
+                <select id="expMethod">
+                  <option value="카드">카드</option>
+                  <option value="현금">현금</option>
+                  <option value="트래블/기타">트래블·기타</option>
+                </select>
+              </div>
+              <div class="input-box">
+                <label for="expPayer">결제자</label>
+                <select id="expPayer">
+                  ${trip.members.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join("")}
+                </select>
+              </div>
+              <div class="input-box form-full">
+                <label for="expSplit">정산 방식</label>
+                <select id="expSplit">
+                  <option value="equal">1/N 균등 분담</option>
+                  <option value="exclude">분담 제외 (지원 등)</option>
+                  <option value="personal">개인 지출</option>
+                </select>
+              </div>
+              <div class="input-box form-full">
+                <label for="expNote">메모 (선택)</label>
+                <input id="expNote" type="text" placeholder="예약번호, 현금 전용 등">
+              </div>
+              <div class="form-full">
+                <button class="btn btn-primary" type="submit" style="width:100%;">${editingId ? "수정 저장" : "가계부에 추가"}</button>
+              </div>
+            </form>
+          </section>
+
+          <div style="display:flex;flex-direction:column;gap:10px;" id="dayGroups">
+            ${sortedKeys.length === 0
+              ? `<div class="empty-state">
+                  <div style="font-size:24px;margin-bottom:6px;">📝</div>
+                  아직 등록된 지출이 없어요.<br>위의 <strong>+ 내역 추가</strong>를 눌러 첫 지출을 넣어 보세요!
+                </div>`
+              : sortedKeys.map(key => {
+                  const dayItems = groups.get(key);
+                  const dayKrw = dayItems.reduce((acc, it) => acc + toKrw(it.amount, it.currency, rate, cur.unit), 0);
+                  return `
+                    <section class="day-card">
+                      <div class="day-head">
+                        <span class="day-title">${escapeHtml(key)}</span>
+                        <span class="day-sum mono">${fmtKrw(dayKrw)}</span>
+                      </div>
+                      <div>
+                        ${dayItems.map(it => {
+                          const krw = toKrw(it.amount, it.currency, rate, cur.unit);
+                          const splitLabel = it.split === "exclude" ? "분담제외" : it.split === "personal" ? `${it.payer} 개인` : `${n}인 N빵`;
+                          const isOpen = expandedId === it.id;
+                          const isDelConfirm = confirmDeleteId === it.id;
+                          return `
+                            <div class="exp-row ${it.paid ? "is-paid" : ""}" data-row="${it.id}">
+                              <div class="exp-main">
+                                <div class="exp-left">
+                                  <input class="exp-check" type="checkbox" ${it.paid ? "checked" : ""} data-toggle="${it.id}">
+                                  <div>
+                                    <div class="exp-title">${CAT_ICONS[it.category] || "📌"} ${escapeHtml(it.title)}</div>
+                                    <div class="exp-sub">
+                                      <span class="${it.method === "현금" ? "cash-dot" : ""}">${escapeHtml(it.method)}</span>
+                                      · ${escapeHtml(it.payer)} · ${escapeHtml(splitLabel)}
+                                      ${it.note ? ` · ${escapeHtml(it.note)}` : ""}
+                                    </div>
+                                  </div>
+                                </div>
+                                <div class="exp-right">
+                                  <div class="exp-krw mono">${fmtKrw(krw)}</div>
+                                  ${it.currency !== "KRW" ? `<div class="exp-foreign mono">${fmtForeign(it.amount, cur.symbol)}</div>` : ""}
+                                </div>
+                              </div>
+                              ${isOpen ? `
+                                <div class="exp-drawer">
+                                  <span>${it.paid ? "결제 완료" : "현장·예정 지출"}</span>
+                                  <div style="display:flex;gap:6px;">
+                                    ${isDelConfirm
+                                      ? `<button class="btn btn-danger-soft btn-sm" data-del-confirm="${it.id}" type="button">삭제 확인</button>
+                                         <button class="btn btn-soft btn-sm" data-del-cancel type="button">취소</button>`
+                                      : `<button class="btn btn-soft btn-sm" data-edit="${it.id}" type="button">수정</button>
+                                         <button class="btn btn-soft btn-sm" data-del="${it.id}" type="button">삭제</button>`
+                                    }
+                                  </div>
+                                </div>
+                              ` : ""}
+                            </div>
+                          `;
+                        }).join("")}
+                      </div>
+                    </section>
+                  `;
+                }).join("")
+            }
+          </div>
+        </div>
+
+        <div class="tools-col ${activeView === "ledger" ? "panel-hidden" : ""}">
+          ${cur.code !== "KRW" ? `
+            <section class="card">
+              <div class="card-head">
+                <h2 class="card-title">빠른 환율 계산기</h2>
+                <button class="btn btn-soft btn-sm" id="quickAddBtn" type="button">내역에 넣기</button>
+              </div>
+              <div class="calc-grid">
+                <div class="input-box">
+                  <label for="calcForeign">${cur.code} (${cur.symbol})</label>
+                  <input id="calcForeign" class="mono" type="number" inputmode="decimal" placeholder="1000">
+                </div>
+                <div class="calc-arrow">⇄</div>
+                <div class="input-box">
+                  <label for="calcKrw">한국 원 (₩)</label>
+                  <input id="calcKrw" class="mono" type="number" inputmode="decimal" placeholder="${Math.round(1000 * rate / cur.unit)}">
+                </div>
+              </div>
+              <div class="calc-split">
+                <span>${n}인 N빵 시 1인당</span>
+                <strong class="mono" id="calcSplitVal">${cur.symbol}0 · ₩0</strong>
+              </div>
+            </section>
+          ` : ""}
+
+          <section class="card">
+            <div class="card-head">
+              <h2 class="card-title">결제자별 정산</h2>
+              ${cur.code !== "KRW" ? `<span class="badge badge-amber">현금 ${fmtForeign(cashForeign, cur.symbol)}</span>` : ""}
+            </div>
+            <div class="settle-list">
+              ${trip.members.map(m => {
+                const diff = Math.round(paidBy[m] - owedBy[m]);
+                let badge = `<span class="badge badge-gray">정산 완료</span>`;
+                if (diff > 100) badge = `<span class="badge badge-green">받을 돈 ${fmtKrw(diff)}</span>`;
+                else if (diff < -100) badge = `<span class="badge badge-amber">보낼 돈 ${fmtKrw(-diff)}</span>`;
+                return `
+                  <div class="settle-row">
+                    <div>
+                      <strong>${escapeHtml(m)}</strong>
+                      <span style="color:var(--text-2);font-size:12px;margin-left:6px;">결제 ${fmtKrw(paidBy[m])}</span>
+                    </div>
+                    ${badge}
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <h2 class="card-title">카테고리별 비중</h2>
+            </div>
+            <div class="cat-list">
+              ${catEntries.length === 0 || totalKrw === 0
+                ? `<div style="color:var(--text-3);font-size:13px;">내역을 추가하면 비중이 표시돼요.</div>`
+                : catEntries.map(([cat, val]) => {
+                    const pct = Math.round((val / totalKrw) * 100);
+                    return `
+                      <div>
+                        <div class="cat-top">
+                          <span>${CAT_ICONS[cat] || "📌"} ${escapeHtml(cat)}</span>
+                          <span class="mono"><strong>${fmtKrw(val)}</strong> <span style="color:var(--text-2);">(${pct}%)</span></span>
+                        </div>
+                        <div class="cat-bar-bg"><div class="cat-bar-fill" style="width:${pct}%"></div></div>
+                      </div>
+                    `;
+                  }).join("")
+              }
+            </div>
+          </section>
+        </div>
+      </div>
+    `;
+
+    // CSV link
+    const header = ["날짜", "항목명", "카테고리", "통화", "원금", "원화환산", "결제수단", "결제자", "정산", "상태", "메모"];
+    const rows = items.map(it => [
+      it.date || "", it.title, it.category, it.currency, it.amount,
+      toKrw(it.amount, it.currency, rate, cur.unit), it.method, it.payer, it.split,
+      it.paid ? "결제완료" : "예정", it.note || ""
+    ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(","));
+    const csv = "\uFEFF" + [header.join(","), ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const csvLink = document.getElementById("csvDownload");
+    csvLink.href = URL.createObjectURL(blob);
+
+    // Bind events
+    root.querySelectorAll("[data-trip]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        activeTripId = btn.dataset.trip;
+        sessionStorage.setItem("active_trip_id", activeTripId);
+        showForm = false;
+        editingId = null;
+        expandedId = null;
+        confirmDeleteId = null;
+        confirmDeleteTrip = false;
+        render();
+      });
+    });
+
+    document.getElementById("addTripBtn").addEventListener("click", () => {
+      showCreateTrip = true;
+      render();
+    });
+
+    const delTripBtn = document.getElementById("delTripBtn");
+    if (delTripBtn) {
+      delTripBtn.addEventListener("click", () => {
+        confirmDeleteTrip = true;
+        render();
+      });
+    }
+    const cancelDelTripBtn = document.getElementById("cancelDelTripBtn");
+    if (cancelDelTripBtn) {
+      cancelDelTripBtn.addEventListener("click", () => {
+        confirmDeleteTrip = false;
+        render();
+      });
+    }
+    const confirmDelTripBtn = document.getElementById("confirmDelTripBtn");
+    if (confirmDelTripBtn) {
+      confirmDelTripBtn.addEventListener("click", () => {
+        removeTripCompletely(trip.id);
+        confirmDeleteTrip = false;
+        activeTripId = null;
+        sessionStorage.removeItem("active_trip_id");
+        render();
+      });
+    }
+
+    const refreshRateBtn = document.getElementById("refreshRateBtn");
+    if (refreshRateBtn) {
+      refreshRateBtn.addEventListener("click", refreshLiveRates);
+    }
+
+    document.getElementById("tabLedgerBtn").addEventListener("click", () => {
+      activeView = "ledger";
+      sessionStorage.setItem("active_view", activeView);
+      render();
+    });
+    document.getElementById("tabToolsBtn").addEventListener("click", () => {
+      activeView = "tools";
+      sessionStorage.setItem("active_view", activeView);
+      render();
+    });
+
+    root.querySelectorAll("[data-filter]").forEach(chip => {
+      chip.addEventListener("click", () => {
+        activeFilter = chip.dataset.filter;
+        render();
+      });
+    });
+
+    document.getElementById("toggleFormBtn").addEventListener("click", () => {
+      if (showForm && !editingId) {
+        showForm = false;
+      } else {
+        editingId = null;
+        showForm = true;
+      }
+      render();
+    });
+
+    document.getElementById("closeFormBtn").addEventListener("click", () => {
+      showForm = false;
+      editingId = null;
+      render();
+    });
+
+    if (editingId) {
+      const target = items.find(x => x.id === editingId);
+      if (target) {
+        document.getElementById("expTitle").value = target.title;
+        document.getElementById("expAmount").value = target.amount;
+        document.getElementById("expCurrency").value = target.currency;
+        document.getElementById("expDate").value = target.date || "";
+        document.getElementById("expCategory").value = target.category;
+        document.getElementById("expMethod").value = target.method;
+        document.getElementById("expPayer").value = target.payer;
+        document.getElementById("expSplit").value = target.split;
+        document.getElementById("expNote").value = target.note || "";
+      }
+    }
+
+    document.getElementById("expenseForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const existing = editingId ? items.find(x => x.id === editingId) : null;
+      const item = {
+        id: editingId || ("c_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6)),
+        createdAt: existing ? existing.createdAt : Date.now(),
+        title: document.getElementById("expTitle").value.trim(),
+        amount: parseFloat(document.getElementById("expAmount").value) || 0,
+        currency: document.getElementById("expCurrency").value,
+        date: document.getElementById("expDate").value.trim(),
+        category: document.getElementById("expCategory").value,
+        method: document.getElementById("expMethod").value,
+        payer: document.getElementById("expPayer").value,
+        split: document.getElementById("expSplit").value,
+        paid: existing ? existing.paid : false,
+        note: document.getElementById("expNote").value.trim()
+      };
+      saveExpense(trip.id, item);
+      showForm = false;
+      editingId = null;
+      render();
+    });
+
+    root.querySelectorAll("[data-toggle]").forEach(chk => {
+      chk.addEventListener("click", e => e.stopPropagation());
+      chk.addEventListener("change", () => {
+        const target = items.find(x => x.id === chk.dataset.toggle);
+        if (!target) return;
+        target.paid = chk.checked;
+        saveExpense(trip.id, target);
+        render();
+      });
+    });
+
+    root.querySelectorAll("[data-row]").forEach(row => {
+      row.addEventListener("click", (e) => {
+        if (e.target.closest("button") || e.target.closest("input")) return;
+        const id = row.dataset.row;
+        expandedId = expandedId === id ? null : id;
+        confirmDeleteId = null;
+        render();
+      });
+    });
+
+    root.querySelectorAll("[data-edit]").forEach(btn => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        editingId = btn.dataset.edit;
+        showForm = true;
+        render();
+      });
+    });
+
+    root.querySelectorAll("[data-del]").forEach(btn => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        confirmDeleteId = btn.dataset.del;
+        render();
+      });
+    });
+
+    root.querySelectorAll("[data-del-cancel]").forEach(btn => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        confirmDeleteId = null;
+        render();
+      });
+    });
+
+    root.querySelectorAll("[data-del-confirm]").forEach(btn => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        deleteExpense(trip.id, btn.dataset.delConfirm);
+        confirmDeleteId = null;
+        expandedId = null;
+        if (editingId === btn.dataset.delConfirm) { editingId = null; showForm = false; }
+        render();
+      });
+    });
+
+    // Quick converter
+    const calcForeign = document.getElementById("calcForeign");
+    const calcKrw = document.getElementById("calcKrw");
+    const calcSplitVal = document.getElementById("calcSplitVal");
+    if (calcForeign && calcKrw) {
+      const updateSplit = (fVal, kVal) => {
+        calcSplitVal.textContent = `${fmtForeign(fVal / n, cur.symbol)} · ${fmtKrw(kVal / n)}`;
+      };
+      calcForeign.addEventListener("input", () => {
+        const f = parseFloat(calcForeign.value);
+        if (Number.isFinite(f)) {
+          const k = Math.round(f * (rate / cur.unit));
+          calcKrw.value = k;
+          updateSplit(f, k);
+        } else {
+          calcKrw.value = "";
+          updateSplit(0, 0);
+        }
+      });
+      calcKrw.addEventListener("input", () => {
+        const k = parseFloat(calcKrw.value);
+        if (Number.isFinite(k)) {
+          const f = Math.round(k / (rate / cur.unit));
+          calcForeign.value = f;
+          updateSplit(f, k);
+        } else {
+          calcForeign.value = "";
+          updateSplit(0, 0);
+        }
+      });
+      document.getElementById("quickAddBtn").addEventListener("click", () => {
+        const f = parseFloat(calcForeign.value);
+        const k = parseFloat(calcKrw.value);
+        activeView = "ledger";
+        sessionStorage.setItem("active_view", activeView);
+        showForm = true;
+        editingId = null;
+        render();
+        if (Number.isFinite(f) && f > 0) {
+          document.getElementById("expCurrency").value = cur.code;
+          document.getElementById("expAmount").value = f;
+        } else if (Number.isFinite(k) && k > 0) {
+          document.getElementById("expCurrency").value = "KRW";
+          document.getElementById("expAmount").value = k;
+        }
+        document.getElementById("expTitle").focus();
+      });
+    }
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>
