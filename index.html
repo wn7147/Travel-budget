@@ -545,6 +545,11 @@
   let confirmDeleteTrip = false;
   let showCatStats = false;
   let showSettleForm = false;
+  let showShareBanner = false;
+  let shareCopied = false;
+  let isSyncingRoom = false;
+
+  const FIREBASE_RTDB = "https://travel-budget-aab0b-default-rtdb.firebaseio.com";
 
   function loadSettlements(tripId) {
     try {
@@ -555,8 +560,9 @@
       return [];
     }
   }
-  function saveSettlements(tripId, list) {
+  function saveSettlements(tripId, list, skipSync) {
     localStorage.setItem("settle_" + tripId, JSON.stringify(list));
+    if (!skipSync) syncPush(tripId);
   }
 
   function loadTrips() {
@@ -665,12 +671,110 @@
     return list;
   }
 
-  function saveExpense(tripId, item) {
+  function saveExpense(tripId, item, skipSync) {
     localStorage.setItem("exp_" + tripId + "_" + item.id, JSON.stringify(item));
+    if (!skipSync) syncPush(tripId);
   }
 
-  function deleteExpense(tripId, itemId) {
+  function deleteExpense(tripId, itemId, skipSync) {
     localStorage.removeItem("exp_" + tripId + "_" + itemId);
+    if (!skipSync) syncPush(tripId);
+  }
+
+  async function syncPush(tripId) {
+    let t = null;
+    try {
+      t = JSON.parse(localStorage.getItem("trip_meta_" + tripId));
+    } catch (_) {}
+    if (!t || !t.roomId) return;
+    const now = Date.now();
+    t.lastSync = now;
+    saveTripMeta(t);
+    const payload = {
+      trip: { id: t.id, name: t.name, dates: t.dates || "", currency: t.currency, members: t.members, createdAt: t.createdAt || now, roomId: t.roomId },
+      expenses: loadExpenses(tripId),
+      settlements: loadSettlements(tripId),
+      updatedAt: now
+    };
+    try {
+      await fetch(`${FIREBASE_RTDB}/rooms/${encodeURIComponent(t.roomId)}.json`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+    } catch (_) {}
+  }
+
+  function applyRemoteRoomData(roomId, data) {
+    if (!data || !data.trip) return false;
+    const existing = loadTrips().find(x => x.roomId === roomId || x.id === data.trip.id);
+    const tripId = existing ? existing.id : (data.trip.id || ("room_" + roomId));
+    const meta = {
+      id: tripId,
+      name: data.trip.name || "공유 여행",
+      dates: data.trip.dates || "",
+      currency: data.trip.currency || "JPY",
+      members: Array.isArray(data.trip.members) && data.trip.members.length ? data.trip.members : ["나", "동행1"],
+      createdAt: data.trip.createdAt || Date.now(),
+      roomId: roomId,
+      lastSync: data.updatedAt || Date.now()
+    };
+    saveTripMeta(meta);
+    const prefix = "exp_" + tripId + "_";
+    const toRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(prefix)) toRemove.push(k);
+    }
+    toRemove.forEach(k => localStorage.removeItem(k));
+    if (Array.isArray(data.expenses)) {
+      data.expenses.forEach(it => {
+        if (it && it.id) saveExpense(tripId, it, true);
+      });
+    }
+    saveSettlements(tripId, Array.isArray(data.settlements) ? data.settlements : [], true);
+    return tripId;
+  }
+
+  async function syncPull(roomId, switchToIt) {
+    if (!roomId || isSyncingRoom) return;
+    isSyncingRoom = true;
+    try {
+      const resp = await fetch(`${FIREBASE_RTDB}/rooms/${encodeURIComponent(roomId)}.json`);
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data && data.trip) {
+          const existing = loadTrips().find(x => x.roomId === roomId);
+          if (!existing || (data.updatedAt && data.updatedAt > (existing.lastSync || 0))) {
+            const tid = applyRemoteRoomData(roomId, data);
+            if (switchToIt && tid) {
+              activeTripId = tid;
+              sessionStorage.setItem("active_trip_id", activeTripId);
+            }
+            if (!showForm && !showSettleForm && !showCreateTrip) {
+              render();
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    isSyncingRoom = false;
+  }
+
+  async function createShareRoom(trip) {
+    const roomId = trip.roomId || ("tb_" + Math.random().toString(36).slice(2, 10));
+    trip.roomId = roomId;
+    saveTripMeta(trip);
+    await syncPush(trip.id);
+    showShareBanner = true;
+    const shareUrl = `${location.origin}${location.pathname}?room=${roomId}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      shareCopied = true;
+    } catch (_) {
+      shareCopied = false;
+    }
+    render();
   }
 
   function toKrw(amount, currency, rate, unit) {
@@ -893,6 +997,7 @@
           <p>${escapeHtml(trip.dates ? `${trip.dates} · ` : "")}${escapeHtml(trip.members.join(" · "))}</p>
         </div>
         <div style="display:flex;gap:6px;align-items:center;">
+          <button class="btn ${trip.roomId ? "btn-primary" : "btn-soft"} btn-sm" id="shareTripBtn" type="button">${trip.roomId ? "🟢 공유 중" : "🔗 공유"}</button>
           <a id="csvDownload" class="btn btn-soft btn-sm" download="${trip.id}.csv" href="#">CSV</a>
           ${confirmDeleteTrip
             ? `<button class="btn btn-danger-soft btn-sm" id="confirmDelTripBtn" type="button">삭제 확인</button>
@@ -901,6 +1006,20 @@
           }
         </div>
       </header>
+
+      ${showShareBanner && trip.roomId ? `
+        <section class="card" style="margin-bottom:12px;background:var(--accent-soft);border-color:var(--accent);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+            <strong style="font-size:13.5px;">🟢 실시간 공유 방이 열려 있어요</strong>
+            <button class="btn btn-soft btn-sm" id="closeShareBannerBtn" type="button">닫기</button>
+          </div>
+          <p style="margin:0 0 8px;font-size:12px;color:var(--text-2);">이 링크를 받은 사람은 내 내역을 바로 보고, 같이 추가·수정·정산할 수 있어요.</p>
+          <div style="display:flex;gap:6px;">
+            <input id="shareLinkInput" type="text" readonly value="${escapeHtml(`${location.origin}${location.pathname}?room=${trip.roomId}`)}" style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);">
+            <button class="btn btn-primary btn-sm" id="copyShareLinkBtn" type="button">${shareCopied ? "복사됨!" : "링크 복사"}</button>
+          </div>
+        </section>
+      ` : ""}
 
       <div class="trip-tabs">
         ${trips.map(t => `<button class="trip-tab ${t.id === activeTripId ? "active" : ""}" data-trip="${t.id}" type="button">${escapeHtml(t.name)}</button>`).join("")}
@@ -1241,6 +1360,44 @@
       render();
     });
 
+    const shareTripBtn = document.getElementById("shareTripBtn");
+    if (shareTripBtn) {
+      shareTripBtn.addEventListener("click", () => {
+        if (trip.roomId) {
+          showShareBanner = !showShareBanner;
+          shareCopied = false;
+          render();
+        } else {
+          createShareRoom(trip);
+        }
+      });
+    }
+    const closeShareBannerBtn = document.getElementById("closeShareBannerBtn");
+    if (closeShareBannerBtn) {
+      closeShareBannerBtn.addEventListener("click", () => {
+        showShareBanner = false;
+        render();
+      });
+    }
+    const copyShareLinkBtn = document.getElementById("copyShareLinkBtn");
+    if (copyShareLinkBtn) {
+      copyShareLinkBtn.addEventListener("click", async () => {
+        const inp = document.getElementById("shareLinkInput");
+        if (inp) {
+          inp.select();
+          try {
+            await navigator.clipboard.writeText(inp.value);
+            shareCopied = true;
+            render();
+          } catch (_) {
+            document.execCommand("copy");
+            shareCopied = true;
+            render();
+          }
+        }
+      });
+    }
+
     const delTripBtn = document.getElementById("delTripBtn");
     if (delTripBtn) {
       delTripBtn.addEventListener("click", () => {
@@ -1518,6 +1675,16 @@
       });
     }
   }
+
+  const urlParams = new URLSearchParams(location.search);
+  const initialRoom = urlParams.get("room");
+  if (initialRoom) {
+    syncPull(initialRoom, true);
+  }
+  setInterval(() => {
+    const t = loadTrips().find(x => x.id === activeTripId);
+    if (t && t.roomId) syncPull(t.roomId, false);
+  }, 3500);
 
   render();
 })();
