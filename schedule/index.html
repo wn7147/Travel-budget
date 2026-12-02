@@ -248,9 +248,21 @@
     background: var(--accent);
     color: #fff;
   }
-  .cal-num-btn.sun .cal-num { color: var(--red); }
+  .cal-num-btn.sun .cal-num, .cal-num-btn.hol .cal-num { color: var(--red); }
   .cal-num-btn.sat .cal-num { color: var(--accent); }
-  .cal-num-btn.today.sun .cal-num, .cal-num-btn.today.sat .cal-num { color: #fff; }
+  .cal-num-btn.today.sun .cal-num, .cal-num-btn.today.sat .cal-num, .cal-num-btn.today.hol .cal-num { color: #fff; }
+  .cal-hol-label {
+    font-size: 9px;
+    line-height: 1.1;
+    color: var(--red);
+    font-weight: 700;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 0 1px;
+    margin-bottom: 1px;
+  }
   .cal-ev {
     font-size: 10.5px;
     line-height: 1.22;
@@ -449,6 +461,27 @@
       }
     } catch (_) {}
   }
+
+  const KR_HOLIDAYS = {
+    "2026-01-01": "신정",
+    "2026-02-16": "설연휴", "2026-02-17": "설날", "2026-02-18": "설연휴",
+    "2026-03-01": "삼일절", "2026-03-02": "대체공휴일",
+    "2026-05-05": "어린이날", "2026-05-24": "부처님오신날", "2026-05-25": "대체공휴일",
+    "2026-06-03": "지방선거", "2026-06-06": "현충일",
+    "2026-08-15": "광복절", "2026-08-17": "대체공휴일",
+    "2026-09-24": "추석연휴", "2026-09-25": "추석", "2026-09-26": "추석연휴",
+    "2026-10-03": "개천절", "2026-10-05": "대체공휴일", "2026-10-09": "한글날",
+    "2026-12-25": "성탄절",
+    "2027-01-01": "신정",
+    "2027-02-06": "설연휴", "2027-02-07": "설날", "2027-02-08": "설연휴", "2027-02-09": "대체공휴일",
+    "2027-03-01": "삼일절",
+    "2027-05-05": "어린이날", "2027-05-13": "부처님오신날",
+    "2027-06-06": "현충일",
+    "2027-08-15": "광복절", "2027-08-16": "대체공휴일",
+    "2027-09-14": "추석연휴", "2027-09-15": "추석", "2027-09-16": "추석연휴",
+    "2027-10-03": "개천절", "2027-10-04": "대체공휴일", "2027-10-09": "한글날", "2027-10-11": "대체공휴일",
+    "2027-12-25": "성탄절"
+  };
 
   let selectedDate = todayIso();
   let viewYear = parseInt(selectedDate.slice(0, 4), 10);
@@ -723,14 +756,21 @@ Script.complete();`;
                 <div class="cal-nums-row">
                   ${wk.map(c => {
                     if (!c) return `<div></div>`;
+                    const hol = KR_HOLIDAYS[c.iso];
                     const nCls = [
                       "cal-num-btn",
                       c.iso === tIso ? "today" : "",
                       c.iso === selectedDate ? "selected" : "",
                       c.dow === 0 ? "sun" : "",
-                      c.dow === 6 ? "sat" : ""
+                      c.dow === 6 ? "sat" : "",
+                      hol ? "hol" : ""
                     ].filter(Boolean).join(" ");
-                    return `<button class="${nCls}" data-day="${c.iso}" type="button"><span class="cal-num">${c.d}</span></button>`;
+                    return `
+                      <div style="display:flex;flex-direction:column;align-items:stretch;">
+                        <button class="${nCls}" data-day="${c.iso}" type="button"><span class="cal-num">${c.d}</span></button>
+                        ${hol ? `<div class="cal-hol-label">${escapeHtml(hol)}</div>` : ""}
+                      </div>
+                    `;
                   }).join("")}
                 </div>
                 ${multiBars.length > 0 ? `
