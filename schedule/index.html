@@ -468,62 +468,14 @@
   function buildScriptableCode() {
     const dbUrl = `${FIREBASE_RTDB}/schedules/${encodeURIComponent(syncKey)}.json`;
     const siteUrl = `${location.origin}${location.pathname}?k=${encodeURIComponent(syncKey)}`;
-    if (widgetMode === "calendar") {
-      return `// 내 스케줄 잠금화면 미니 달력 위젯 (Scriptable)
-const DB_URL = "${dbUrl}";
-const SITE_URL = "${siteUrl}";
-
-const now = new Date();
-const pad = n => String(n).padStart(2, "0");
-let items = [];
-try {
-  const req = new Request(DB_URL);
-  req.timeoutInterval = 8;
-  const res = await req.loadJSON();
-  if (res && Array.isArray(res.items)) items = res.items;
-} catch (e) {}
-
-const w = new ListWidget();
-w.url = SITE_URL;
-
-// 이번 주(일~토) + 다음 주 한눈에 보기 (잠금화면 맞춤)
-const start = new Date(now);
-start.setDate(now.getDate() - now.getDay());
-
-const head = w.addText(\`📅 \${now.getMonth()+1}월 일정 달력\`);
-head.font = Font.boldSystemFont(11);
-w.addSpacer(2);
-
-for (let wk = 0; wk < 2; wk++) {
-  const row = w.addStack();
-  row.layoutHorizontally();
-  for (let d = 0; d < 7; d++) {
-    const dt = new Date(start);
-    dt.setDate(start.getDate() + wk * 7 + d);
-    const iso = \`\${dt.getFullYear()}-\${pad(dt.getMonth()+1)}-\${pad(dt.getDate())}\`;
-    const hasEv = items.some(x => !x.done && x.date <= iso && iso <= (x.endDate || x.date));
-    const isToday = dt.getDate() === now.getDate() && dt.getMonth() === now.getMonth();
-    const cell = row.addStack();
-    cell.layoutVertically();
-    cell.size = new Size(21, 22);
-    cell.centerAlignContent();
-    const txt = cell.addText(isToday ? \`[\${dt.getDate()}]\` : String(dt.getDate()));
-    txt.font = isToday ? Font.boldSystemFont(9.5) : Font.systemFont(9.5);
-    const dot = cell.addText(hasEv ? "•" : " ");
-    dot.font = Font.boldSystemFont(8);
-  }
-}
-
-Script.setWidget(w);
-Script.complete();`;
-    }
-    return `// 내 스케줄 잠금화면 위젯 (Scriptable)
+    return `// 내 스케줄 잠금화면 위젯 (오늘 + 다가오는 일정)
 const DB_URL = "${dbUrl}";
 const SITE_URL = "${siteUrl}";
 
 const now = new Date();
 const pad = n => String(n).padStart(2, "0");
 const today = \`\${now.getFullYear()}-\${pad(now.getMonth()+1)}-\${pad(now.getDate())}\`;
+const fmtMd = s => { const p = s.split("-"); return Number(p[1]) + "/" + Number(p[2]); };
 
 let items = [];
 let todos = [];
@@ -535,27 +487,44 @@ try {
   if (res && Array.isArray(res.todos)) todos = res.todos;
 } catch (e) {}
 
+const todaySched = items.filter(x => !x.done && x.date <= today && today <= (x.endDate || x.date));
+const upcomingSched = items
+  .filter(x => !x.done && x.date > today)
+  .sort((a, b) => a.date.localeCompare(b.date));
 const todoList = todos.filter(x => !x.done);
-const todayItems = todoList.length > 0
-  ? todoList
-  : items.filter(x => !x.done && x.date <= today && today <= (x.endDate || x.date));
+const todayItems = todaySched.length > 0 ? todaySched : todoList;
 
 const w = new ListWidget();
 w.url = SITE_URL;
 
 if (config.widgetFamily === "accessoryRectangular") {
-  const head = w.addText(\`📅 오늘 (\${now.getMonth()+1}/\${now.getDate()}) · \${todayItems.length}건\`);
-  head.font = Font.boldSystemFont(12);
+  const head = w.addText(\`📅 오늘 (\${now.getMonth()+1}/\${now.getDate()})\`);
+  head.font = Font.boldSystemFont(11.5);
   w.addSpacer(2);
-  if (todayItems.length === 0) {
-    const empty = w.addText("남은 일정이 없어요 ✨");
-    empty.font = Font.systemFont(11);
-    empty.textOpacity = 0.8;
-  } else {
-    for (const it of todayItems.slice(0, 3)) {
-      const txt = it.memo ? \`\${it.title} · \${it.memo}\` : it.title;
-      const line = w.addText("• " + txt);
-      line.font = Font.systemFont(11.5);
+  let linesShown = 0;
+  for (const it of todaySched.slice(0, 2)) {
+    const txt = it.memo ? \`\${it.title} · \${it.memo}\` : it.title;
+    const line = w.addText("오늘 · " + txt);
+    line.font = Font.semiboldSystemFont(11);
+    line.lineLimit = 1;
+    linesShown++;
+  }
+  if (todaySched.length === 0) {
+    const tLine = w.addText("오늘 · 일정 없음");
+    tLine.font = Font.systemFont(11);
+    tLine.textOpacity = 0.75;
+    linesShown++;
+  }
+  for (const up of upcomingSched.slice(0, 3 - linesShown)) {
+    const dStr = up.endDate && up.endDate > up.date ? \`\${fmtMd(up.date)}~\${fmtMd(up.endDate)}\` : fmtMd(up.date);
+    const line = w.addText(\`\${dStr}  \${up.title}\`);
+    line.font = Font.systemFont(11);
+    line.lineLimit = 1;
+  }
+  if (todaySched.length === 0 && upcomingSched.length === 0 && todoList.length > 0) {
+    for (const td of todoList.slice(0, 2)) {
+      const line = w.addText("할일 · " + td.title);
+      line.font = Font.systemFont(11);
       line.lineLimit = 1;
     }
   }
@@ -709,14 +678,10 @@ Script.complete();`;
             <h2 class="card-title">📱 아이폰 잠금화면 위젯 연결 (1분)</h2>
             <button class="btn btn-soft btn-sm" id="closeWidgetBtn" type="button">닫기</button>
           </div>
-          <div style="display:flex;gap:6px;margin-bottom:8px;">
-            <button class="btn ${widgetMode === "calendar" ? "btn-primary" : "btn-soft"} btn-sm" id="wModeCalBtn" type="button">📅 잠금화면 달력 코드</button>
-            <button class="btn ${widgetMode === "todo" ? "btn-primary" : "btn-soft"} btn-sm" id="wModeTodoBtn" type="button">📋 투두 위젯 코드</button>
-          </div>
           <ol style="margin:0 0 10px;padding-left:18px;font-size:12.5px;color:var(--text-2);line-height:1.6;">
             <li>앱스토어에서 무료 앱 <strong>Scriptable</strong> 설치</li>
-            <li>아래 <strong>위젯 코드 복사</strong> 눌러서 Scriptable에 새 스크립트(+) 만들고 붙여넣기</li>
-            <li>아이폰 잠금화면 꾸미기 → 위젯 추가 → <strong>Scriptable</strong> 선택! (투두+달력 2개 나란히도 가능)</li>
+            <li>아래 <strong>위젯 코드 복사</strong> 눌러서 Scriptable에 붙여넣기</li>
+            <li>잠금화면에 <strong>Scriptable</strong> 위젯 추가하면 오늘 일정 + 다가오는 일정(날짜 포함)이 떠요!</li>
           </ol>
           <textarea class="code-box" id="widgetCodeArea" readonly>${escapeHtml(buildScriptableCode())}</textarea>
           <div style="display:flex;justify-content:flex-end;margin-top:8px;gap:8px;">
