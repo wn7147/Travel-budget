@@ -314,7 +314,12 @@
     grid-template-columns: 1fr;
     gap: 12px;
   }
-  .panel-hidden { display: none; }
+  .ledger-col, .tools-col {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .panel-hidden { display: none !important; }
 
   @media (min-width: 860px) {
     .view-switch { display: none; }
@@ -328,12 +333,6 @@
       position: sticky;
       top: 14px;
     }
-  }
-
-  .ledger-col, .tools-col {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
   }
 
   .ledger-toolbar {
