@@ -442,6 +442,9 @@
   let editingId = null;
   let showRangeOpt = false;
   let selectedColor = "#3b66f5";
+  let draftTitle = "";
+  let draftMemo = "";
+  let draftEndDate = "";
   const PALETTE = ["#3b66f5", "#16a34a", "#ea580c", "#9333ea", "#db2777"];
 
   function buildScriptableCode() {
@@ -781,15 +784,15 @@ Script.complete();`;
 
         <form id="addForm" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
           <div style="display:flex;gap:8px;">
-            <input id="scTitle" type="text" required placeholder="일정 제목 (예: 치과, 후쿠오카 여행)" style="flex:1;min-width:0;border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:10px;padding:9px 11px;font-family:inherit;outline:none;">
+            <input id="scTitle" type="text" required value="${escapeHtml(draftTitle)}" placeholder="일정 제목 (예: 치과, 후쿠오카 여행)" style="flex:1;min-width:0;border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:10px;padding:9px 11px;font-family:inherit;outline:none;">
             <button class="btn btn-primary" type="submit">추가</button>
           </div>
-          <input id="scMemo" type="text" placeholder="메모 (시간·장소 등 자유 입력, 선택)" style="width:100%;border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:10px;padding:8px 11px;font-family:inherit;outline:none;">
+          <input id="scMemo" type="text" value="${escapeHtml(draftMemo)}" placeholder="메모 (시간·장소 등 자유 입력, 선택)" style="width:100%;border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:10px;padding:8px 11px;font-family:inherit;outline:none;">
           ${showRangeOpt ? `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:2px;">
               <div style="display:flex;align-items:center;gap:6px;">
                 <span style="font-size:12px;color:var(--text-2);font-weight:650;">종료일</span>
-                <input id="scEndDate" type="date" min="${selectedDate}" value="${selectedDate}" style="border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:8px;padding:5px 8px;font-family:inherit;">
+                <input id="scEndDate" type="date" min="${selectedDate}" value="${draftEndDate && draftEndDate >= selectedDate ? draftEndDate : selectedDate}" style="border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:8px;padding:5px 8px;font-family:inherit;">
               </div>
               <div class="color-dots">
                 ${PALETTE.map(col => `<button type="button" class="cdot ${selectedColor === col ? "active" : ""}" data-pick-color="${col}" style="background:${col};"></button>`).join("")}
@@ -955,6 +958,13 @@ Script.complete();`;
       });
     });
 
+    const scTitleEl = document.getElementById("scTitle");
+    if (scTitleEl) scTitleEl.addEventListener("input", () => { draftTitle = scTitleEl.value; });
+    const scMemoEl = document.getElementById("scMemo");
+    if (scMemoEl) scMemoEl.addEventListener("input", () => { draftMemo = scMemoEl.value; });
+    const scEndEl = document.getElementById("scEndDate");
+    if (scEndEl) scEndEl.addEventListener("change", () => { draftEndDate = scEndEl.value; });
+
     const addForm = document.getElementById("addForm");
     if (addForm) {
       addForm.addEventListener("submit", async (e) => {
@@ -966,6 +976,9 @@ Script.complete();`;
         if (!title) return;
         const list = loadItems();
         list.push({ id: "s_" + Date.now(), title, memo, date: selectedDate, endDate, color: selectedColor, done: false });
+        draftTitle = "";
+        draftMemo = "";
+        draftEndDate = "";
         showRangeOpt = false;
         await saveItems(list);
         render();
