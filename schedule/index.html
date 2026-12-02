@@ -119,8 +119,30 @@
     margin-bottom: 4px;
   }
   .cal-week-wrap {
-    margin-bottom: 3px;
+    margin-bottom: 4px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    padding: 3px 2px 4px;
   }
+  .cal-nums-row {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 2px;
+    margin-bottom: 2px;
+  }
+  .cal-num-btn {
+    border: none;
+    background: transparent;
+    padding: 2px 0;
+    cursor: pointer;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    border-radius: 7px;
+    font-family: inherit;
+    color: var(--text);
+  }
+  .cal-num-btn.selected { background: var(--accent-soft); }
   .cal-grid {
     display: grid;
     grid-template-columns: repeat(7, 1fr);
@@ -149,11 +171,11 @@
   }
   .cal-bar.done { opacity: 0.45; text-decoration: line-through; }
   .cal-cell {
-    min-height: 74px;
-    border-radius: 9px;
-    padding: 4px 2px;
+    min-height: 44px;
+    border-radius: 7px;
+    padding: 2px;
     border: 1px solid transparent;
-    background: var(--surface-2);
+    background: transparent;
     cursor: pointer;
     display: flex;
     flex-direction: column;
@@ -173,21 +195,20 @@
     font-size: 11.5px;
     font-weight: 750;
     line-height: 1.2;
-    padding: 0 2px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 20px;
-    height: 20px;
+    width: 21px;
+    height: 21px;
     border-radius: 999px;
   }
-  .cal-cell.today .cal-num {
+  .cal-num-btn.today .cal-num {
     background: var(--accent);
     color: #fff;
   }
-  .cal-cell.sun .cal-num { color: var(--red); }
-  .cal-cell.sat .cal-num { color: var(--accent); }
-  .cal-cell.today.sun .cal-num, .cal-cell.today.sat .cal-num { color: #fff; }
+  .cal-num-btn.sun .cal-num { color: var(--red); }
+  .cal-num-btn.sat .cal-num { color: var(--accent); }
+  .cal-num-btn.today.sun .cal-num, .cal-num-btn.today.sat .cal-num { color: #fff; }
   .cal-ev {
     font-size: 10.5px;
     line-height: 1.22;
@@ -374,6 +395,7 @@
   let viewMonth = parseInt(selectedDate.slice(5, 7), 10); // 1-12
   let showWidgetModal = false;
   let widgetCopied = false;
+  let widgetMode = "todo"; // todo | calendar
   let editingId = null;
   let showRangeOpt = false;
   let selectedColor = "#3b66f5";
@@ -382,6 +404,55 @@
   function buildScriptableCode() {
     const dbUrl = `${FIREBASE_RTDB}/schedules/${encodeURIComponent(syncKey)}.json`;
     const siteUrl = `${location.origin}${location.pathname}?k=${encodeURIComponent(syncKey)}`;
+    if (widgetMode === "calendar") {
+      return `// 내 스케줄 잠금화면 미니 달력 위젯 (Scriptable)
+const DB_URL = "${dbUrl}";
+const SITE_URL = "${siteUrl}";
+
+const now = new Date();
+const pad = n => String(n).padStart(2, "0");
+let items = [];
+try {
+  const req = new Request(DB_URL);
+  req.timeoutInterval = 8;
+  const res = await req.loadJSON();
+  if (res && Array.isArray(res.items)) items = res.items;
+} catch (e) {}
+
+const w = new ListWidget();
+w.url = SITE_URL;
+
+// 이번 주(일~토) + 다음 주 한눈에 보기 (잠금화면 맞춤)
+const start = new Date(now);
+start.setDate(now.getDate() - now.getDay());
+
+const head = w.addText(\`📅 \${now.getMonth()+1}월 일정 달력\`);
+head.font = Font.boldSystemFont(11);
+w.addSpacer(2);
+
+for (let wk = 0; wk < 2; wk++) {
+  const row = w.addStack();
+  row.layoutHorizontally();
+  for (let d = 0; d < 7; d++) {
+    const dt = new Date(start);
+    dt.setDate(start.getDate() + wk * 7 + d);
+    const iso = \`\${dt.getFullYear()}-\${pad(dt.getMonth()+1)}-\${pad(dt.getDate())}\`;
+    const hasEv = items.some(x => !x.done && x.date <= iso && iso <= (x.endDate || x.date));
+    const isToday = dt.getDate() === now.getDate() && dt.getMonth() === now.getMonth();
+    const cell = row.addStack();
+    cell.layoutVertically();
+    cell.size = new Size(21, 22);
+    cell.centerAlignContent();
+    const txt = cell.addText(isToday ? \`[\${dt.getDate()}]\` : String(dt.getDate()));
+    txt.font = isToday ? Font.boldSystemFont(9.5) : Font.systemFont(9.5);
+    const dot = cell.addText(hasEv ? "•" : " ");
+    dot.font = Font.boldSystemFont(8);
+  }
+}
+
+Script.setWidget(w);
+Script.complete();`;
+    }
     return `// 내 스케줄 잠금화면 위젯 (Scriptable)
 const DB_URL = "${dbUrl}";
 const SITE_URL = "${siteUrl}";
@@ -567,10 +638,14 @@ Script.complete();`;
             <h2 class="card-title">📱 아이폰 잠금화면 위젯 연결 (1분)</h2>
             <button class="btn btn-soft btn-sm" id="closeWidgetBtn" type="button">닫기</button>
           </div>
+          <div style="display:flex;gap:6px;margin-bottom:8px;">
+            <button class="btn ${widgetMode === "todo" ? "btn-primary" : "btn-soft"} btn-sm" id="wModeTodoBtn" type="button">📋 투두 위젯 코드</button>
+            <button class="btn ${widgetMode === "calendar" ? "btn-primary" : "btn-soft"} btn-sm" id="wModeCalBtn" type="button">📅 달력 위젯 코드</button>
+          </div>
           <ol style="margin:0 0 10px;padding-left:18px;font-size:12.5px;color:var(--text-2);line-height:1.6;">
             <li>앱스토어에서 무료 앱 <strong>Scriptable</strong> 설치</li>
             <li>아래 <strong>위젯 코드 복사</strong> 눌러서 Scriptable에 새 스크립트(+) 만들고 붙여넣기</li>
-            <li>아이폰 잠금화면 꾸미기 → 위젯 추가 → <strong>Scriptable</strong> 선택!</li>
+            <li>아이폰 잠금화면 꾸미기 → 위젯 추가 → <strong>Scriptable</strong> 선택! (투두+달력 2개 나란히도 가능)</li>
           </ol>
           <textarea class="code-box" id="widgetCodeArea" readonly>${escapeHtml(buildScriptableCode())}</textarea>
           <div style="display:flex;justify-content:flex-end;margin-top:8px;gap:8px;">
@@ -598,6 +673,19 @@ Script.complete();`;
           const multiBars = items.filter(it => it.endDate && it.endDate > it.date && it.date <= wEnd && it.endDate >= wStart);
           return `
             <div class="cal-week-wrap">
+              <div class="cal-nums-row">
+                ${wk.map(c => {
+                  if (!c) return `<div></div>`;
+                  const nCls = [
+                    "cal-num-btn",
+                    c.iso === tIso ? "today" : "",
+                    c.iso === selectedDate ? "selected" : "",
+                    c.dow === 0 ? "sun" : "",
+                    c.dow === 6 ? "sat" : ""
+                  ].filter(Boolean).join(" ");
+                  return `<button class="${nCls}" data-day="${c.iso}" type="button"><span class="cal-num">${c.d}</span></button>`;
+                }).join("")}
+              </div>
               ${multiBars.length > 0 ? `
                 <div class="cal-bars">
                   ${multiBars.map(mb => {
@@ -618,14 +706,10 @@ Script.complete();`;
                   const cSingle = items.filter(it => (!it.endDate || it.endDate <= it.date) && it.date === c.iso).sort((a, b) => (!!a.done === !!b.done ? 0 : a.done ? 1 : -1));
                   const cls = [
                     "cal-cell",
-                    c.iso === tIso ? "today" : "",
-                    c.iso === selectedDate ? "selected" : "",
-                    c.dow === 0 ? "sun" : "",
-                    c.dow === 6 ? "sat" : ""
+                    c.iso === selectedDate ? "selected" : ""
                   ].filter(Boolean).join(" ");
                   return `
                     <button class="${cls}" data-day="${c.iso}" type="button">
-                      <span class="cal-num">${c.d}</span>
                       ${cSingle.slice(0, 2).map(it => `<div class="cal-ev ${it.done ? "done" : ""}" style="background:${it.color || "var(--accent)"};">${escapeHtml(it.title)}</div>`).join("")}
                       ${cSingle.length > 2 ? `<div class="cal-more">+${cSingle.length - 2}</div>` : ""}
                     </button>
@@ -696,6 +780,10 @@ Script.complete();`;
       widgetCopied = false;
       render();
     });
+    const wModeTodoBtn = document.getElementById("wModeTodoBtn");
+    if (wModeTodoBtn) wModeTodoBtn.addEventListener("click", () => { widgetMode = "todo"; widgetCopied = false; render(); });
+    const wModeCalBtn = document.getElementById("wModeCalBtn");
+    if (wModeCalBtn) wModeCalBtn.addEventListener("click", () => { widgetMode = "calendar"; widgetCopied = false; render(); });
     const closeWidgetBtn = document.getElementById("closeWidgetBtn");
     if (closeWidgetBtn) {
       closeWidgetBtn.addEventListener("click", () => {
