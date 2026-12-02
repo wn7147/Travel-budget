@@ -528,7 +528,8 @@
 
   let activeTripId = sessionStorage.getItem("active_trip_id") || null;
   let activeView = sessionStorage.getItem("active_view") || "ledger";
-  let activeFilter = "all";
+  let activeDateFilter = "all";
+  let activeMethodFilter = "all";
   let showCreateTrip = false;
   let showForm = false;
   let editingId = null;
@@ -811,13 +812,14 @@
     });
     const dateChips = Array.from(dateSet).sort((a, b) => a.localeCompare(b, "ko"));
 
-    if (activeFilter.startsWith("date:") && !dateSet.has(activeFilter.slice(5))) {
-      activeFilter = "all";
+    if (activeDateFilter !== "all" && !dateSet.has(activeDateFilter)) {
+      activeDateFilter = "all";
     }
 
     const filtered = items.filter(it => {
-      if (activeFilter === "cash") return it.method === "현금";
-      if (activeFilter.startsWith("date:")) return ((it.date || "").trim() || "날짜 미지정") === activeFilter.slice(5);
+      if (activeDateFilter !== "all" && ((it.date || "").trim() || "날짜 미지정") !== activeDateFilter) return false;
+      if (activeMethodFilter === "cash") return it.method === "현금";
+      if (activeMethodFilter === "card") return it.method === "카드" || it.method === "트래블";
       return true;
     });
 
@@ -888,13 +890,19 @@
 
       <div class="layout">
         <div class="ledger-col ${activeView === "tools" ? "panel-hidden" : ""}">
-          <div class="ledger-toolbar">
+          <div style="display:flex;flex-direction:column;gap:8px;">
             <div class="filter-bar">
-              <button class="chip ${activeFilter === "all" ? "active" : ""}" data-filter="all" type="button">전체</button>
-              ${dateChips.map(d => `<button class="chip ${activeFilter === `date:${d}` ? "active" : ""}" data-filter="date:${escapeHtml(d)}" type="button">${escapeHtml(d)}</button>`).join("")}
-              <button class="chip ${activeFilter === "cash" ? "active" : ""}" data-filter="cash" type="button">현금</button>
+              <button class="chip ${activeDateFilter === "all" ? "active" : ""}" data-date-filter="all" type="button">전체</button>
+              ${dateChips.map(d => `<button class="chip ${activeDateFilter === d ? "active" : ""}" data-date-filter="${escapeHtml(d)}" type="button">${escapeHtml(d)}</button>`).join("")}
             </div>
-            <button class="btn btn-primary btn-sm" id="toggleFormBtn" type="button">+ 내역 추가</button>
+            <div class="ledger-toolbar">
+              <div class="filter-bar">
+                <button class="chip ${activeMethodFilter === "all" ? "active" : ""}" data-method-filter="all" type="button">전체</button>
+                <button class="chip ${activeMethodFilter === "card" ? "active" : ""}" data-method-filter="card" type="button">카드</button>
+                <button class="chip ${activeMethodFilter === "cash" ? "active" : ""}" data-method-filter="cash" type="button">현금</button>
+              </div>
+              <button class="btn btn-primary btn-sm" id="toggleFormBtn" type="button">+ 내역 추가</button>
+            </div>
           </div>
 
           <section class="card form-card ${showForm ? "open" : ""}" id="formCard">
@@ -1184,9 +1192,16 @@
       });
     }
 
-    root.querySelectorAll("[data-filter]").forEach(chip => {
+    root.querySelectorAll("[data-date-filter]").forEach(chip => {
       chip.addEventListener("click", () => {
-        activeFilter = chip.dataset.filter;
+        activeDateFilter = chip.dataset.dateFilter;
+        render();
+      });
+    });
+
+    root.querySelectorAll("[data-method-filter]").forEach(chip => {
+      chip.addEventListener("click", () => {
+        activeMethodFilter = chip.dataset.methodFilter;
         render();
       });
     });
@@ -1199,9 +1214,9 @@
         showForm = true;
       }
       render();
-      if (showForm && !editingId && activeFilter.startsWith("date:")) {
+      if (showForm && !editingId && activeDateFilter !== "all") {
         const dateInput = document.getElementById("expDate");
-        if (dateInput && !dateInput.value) dateInput.value = activeFilter.slice(5);
+        if (dateInput && !dateInput.value) dateInput.value = activeDateFilter;
       }
     });
 
