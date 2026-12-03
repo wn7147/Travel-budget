@@ -503,10 +503,57 @@
   .badge-amber { background: var(--amber-soft); color: var(--amber); }
   .badge-gray { background: var(--surface); color: var(--text-2); }
 
-  .cat-list { display: flex; flex-direction: column; gap: 8px; }
-  .cat-top { display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 3px; }
+  .cat-list { display: flex; flex-direction: column; gap: 10px; }
+  .cat-item { display: flex; flex-direction: column; }
+  .cat-toggle {
+    display: block;
+    width: 100%;
+    margin: 0;
+    padding: 2px 2px 3px;
+    border: none;
+    background: none;
+    color: var(--text);
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .cat-toggle:active { opacity: 0.7; }
+  .cat-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    margin-bottom: 4px;
+  }
+  .cat-name { display: flex; align-items: center; gap: 5px; min-width: 0; font-weight: 600; }
+  .cat-cnt {
+    flex-shrink: 0;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--text-2);
+    background: var(--surface-2);
+    border-radius: 999px;
+    padding: 1px 6px;
+  }
+  .cat-amt { display: flex; align-items: center; gap: 5px; flex-shrink: 0; white-space: nowrap; }
+  .cat-caret { font-size: 10px; color: var(--text-3); width: 12px; text-align: center; }
   .cat-bar-bg { height: 6px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
   .cat-bar-fill { height: 100%; background: var(--accent); border-radius: 999px; }
+  .cat-detail {
+    margin: 6px 0 2px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface-2);
+    overflow: hidden;
+  }
+  .cat-exp { padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  .cat-exp:last-child { border-bottom: none; }
+  .cat-exp-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12.5px; }
+  .cat-exp-title { min-width: 0; font-weight: 600; word-break: keep-all; overflow-wrap: anywhere; }
+  .cat-exp-krw { flex-shrink: 0; font-weight: 700; }
+  .cat-exp-sub { margin-top: 3px; display: flex; flex-wrap: wrap; gap: 0 4px; font-size: 11px; color: var(--text-2); }
+  .cat-exp-date { font-variant-numeric: tabular-nums; }
 
   .empty-state {
     text-align: center;
@@ -723,6 +770,7 @@
   let showForm = false;
   let editingId = null;
   let expandedId = null;
+  let expandedCats = new Set();
   let confirmDeleteId = null;
   let confirmDeleteTrip = false;
   let showCatStats = false;
@@ -1947,13 +1995,50 @@
                   ? `<div style="color:var(--text-3);font-size:13px;">내역을 추가하면 비중이 표시돼요.</div>`
                   : catEntries.map(([cat, val]) => {
                       const pct = Math.round((val / totalKrw) * 100);
+                      const isOpen = expandedCats.has(cat);
+                      const catItems = items.filter(it => it.category === cat);
                       return `
-                        <div>
-                          <div class="cat-top">
-                            <span>${CAT_ICONS[cat] || "📌"} ${escapeHtml(cat)}</span>
-                            <span class="mono"><strong>${fmtKrw(val)}</strong> <span style="color:var(--text-2);">(${pct}%)</span></span>
-                          </div>
-                          <div class="cat-bar-bg"><div class="cat-bar-fill" style="width:${pct}%"></div></div>
+                        <div class="cat-item">
+                          <button class="cat-toggle" type="button" data-cat-toggle="${escapeHtml(cat)}" aria-expanded="${isOpen ? "true" : "false"}">
+                            <div class="cat-top">
+                              <span class="cat-name">
+                                <span>${CAT_ICONS[cat] || "📌"} ${escapeHtml(cat)}</span>
+                                <span class="cat-cnt">${catItems.length}</span>
+                              </span>
+                              <span class="cat-amt">
+                                <span class="mono"><strong>${fmtKrw(val)}</strong> <span style="color:var(--text-2);">(${pct}%)</span></span>
+                                <span class="cat-caret">${isOpen ? "▴" : "▾"}</span>
+                              </span>
+                            </div>
+                            <div class="cat-bar-bg"><div class="cat-bar-fill" style="width:${pct}%"></div></div>
+                          </button>
+                          ${isOpen ? `
+                            <div class="cat-detail">
+                              ${catItems.length === 0
+                                ? `<div class="cat-exp"><div class="cat-exp-sub">내역이 없어요.</div></div>`
+                                : catItems.map(it => {
+                                    const krw = toKrw(it.amount, it.currency, rate, cur.unit);
+                                    const sym = (CURRENCIES[it.currency] || cur).symbol;
+                                    const dateLabel = (it.date || "").trim();
+                                    return `
+                                      <div class="cat-exp">
+                                        <div class="cat-exp-line">
+                                          <span class="cat-exp-title">${escapeHtml(it.title)}</span>
+                                          <span class="cat-exp-krw mono">${fmtKrw(krw)}</span>
+                                        </div>
+                                        <div class="cat-exp-sub">
+                                          <span class="cat-exp-date">${dateLabel ? escapeHtml(dateLabel) : "날짜 미지정"}</span>
+                                          <span>·</span>
+                                          <span class="${it.method === "현금" ? "cash-dot" : ""}">${escapeHtml(it.method)}</span>
+                                          <span>·</span>
+                                          <span>${escapeHtml(it.payer)}</span>
+                                          ${it.currency !== "KRW" ? `<span>·</span><span class="mono">${fmtForeign(it.amount, sym)}</span>` : ""}
+                                        </div>
+                                      </div>
+                                    `;
+                                  }).join("")}
+                            </div>
+                          ` : ""}
                         </div>
                       `;
                     }).join("")
@@ -1973,6 +2058,7 @@
         showForm = false;
         editingId = null;
         expandedId = null;
+        expandedCats = new Set();
         confirmDeleteId = null;
         confirmDeleteTrip = false;
         render();
@@ -2126,6 +2212,15 @@
         render();
       });
     }
+
+    root.querySelectorAll("[data-cat-toggle]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const cat = btn.dataset.catToggle;
+        if (expandedCats.has(cat)) expandedCats.delete(cat);
+        else expandedCats.add(cat);
+        render();
+      });
+    });
 
     root.querySelectorAll("[data-date-filter]").forEach(chip => {
       chip.addEventListener("click", () => {
