@@ -490,6 +490,51 @@
     background: var(--surface-2);
     font-size: 13px;
   }
+  .settle-transfer { flex-wrap: wrap; }
+  .settle-names {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .settle-conv { font-size: 11px; font-weight: 600; color: var(--text-2); }
+  .settle-conv:empty { display: none; }
+  .settle-ctrl {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+  }
+  .settle-transfer .settle-amt {
+    width: 86px;
+    flex-shrink: 0;
+    padding: 4px 7px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    text-align: right;
+    font-weight: 700;
+  }
+  .settle-cur {
+    flex-shrink: 0;
+    padding: 4px 2px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    font-family: inherit;
+    font-weight: 700;
+    text-align: center;
+  }
+  .settle-record { flex-wrap: wrap; gap: 3px 8px; }
+  .settle-record > span { min-width: 0; }
+  .settle-amt-row { display: flex; align-items: center; gap: 6px; }
+  .settle-amt-row input { flex: 1; min-width: 0; }
+  .settle-amt-row select { width: 108px; flex-shrink: 0; }
+  .settle-preview { margin-top: 4px; font-size: 11.5px; font-weight: 600; color: var(--text-2); }
+  .settle-preview:empty { display: none; }
 
   .badge {
     display: inline-flex;
@@ -797,6 +842,8 @@
     VND: { code: "VND", symbol: "₫", label: "베트남 동 (VND)", unit: 100, defaultRate: 5.05 },
     KRW: { code: "KRW", symbol: "₩", label: "국내 여행 (KRW)", unit: 1, defaultRate: 1 }
   };
+
+  const CURRENCY_NAMES = { JPY: "엔", USD: "달러", EUR: "유로", THB: "바트", TWD: "대만 달러", VND: "동", KRW: "원" };
 
   let liveRates = (window.initialData && window.initialData.rates) ? window.initialData.rates : null;
   let liveTradedAt = (window.initialData && window.initialData.traded_at) ? window.initialData.traded_at : "";
@@ -1621,6 +1668,34 @@
     const items = loadExpenses(trip.id);
     const settlements = loadSettlements(trip.id);
 
+    /* ── 정산 통화 환산 ─────────────────────────────────
+       중간 정산은 원화(₩)로도, 여행 현지 통화(¥ 등)로도 기록할 수 있다.
+       현지 통화로 적힌 금액은 그 순간의 환율로 amountKrw를 계산해 남기고,
+       입력한 금액·통화(originalAmount·originalCurrency)도 함께 저장한다. */
+    function krwPerUnit(code) {
+      if (!code || code === "KRW") return 1;
+      const c = CURRENCIES[code];
+      if (!c) return 1;
+      const r = code === trip.currency ? rate : (c.defaultRate || 1);
+      return r / (c.unit || 1);
+    }
+    function toSettleKrw(amount, code) {
+      return Math.round((Number(amount) || 0) * krwPerUnit(code));
+    }
+    function fromSettleKrw(krw, code) {
+      return Math.round((Number(krw) || 0) / krwPerUnit(code));
+    }
+    function fmtSettleAmt(s) {
+      const oc = s && s.originalCurrency;
+      const oa = Number(s && s.originalAmount);
+      if (oc && oc !== "KRW" && Number.isFinite(oa) && oa > 0) {
+        const sym = (CURRENCIES[oc] || {}).symbol || "";
+        const txt = sym + oa.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
+        return `${txt} <span style="color:var(--text-2);">(${fmtKrw(s.amountKrw)})</span>`;
+      }
+      return fmtKrw(s.amountKrw);
+    }
+
     let totalKrw = 0, sharedKrw = 0, cashForeign = 0;
     const catMap = {};
     const paidBy = {}, owedBy = {};
@@ -2072,11 +2147,19 @@
               <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:6px;">
                 <div style="font-size:11.5px;font-weight:700;color:var(--text-2);">보낼 내역 (누르면 바로 정산)</div>
                 ${transfers.map((tr, idx) => `
-                  <div class="settle-row" style="background:var(--accent-soft);gap:8px;">
-                    <span style="font-size:13px;white-space:nowrap;"><strong>${escapeHtml(tr.from)}</strong> → <strong>${escapeHtml(tr.to)}</strong></span>
-                    <div style="display:flex;align-items:center;gap:6px;margin-left:auto;">
-                      <input type="number" min="1" step="1" class="mono" data-settle-input="${idx}" value="${tr.amt}" style="width:92px;padding:4px 7px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);text-align:right;font-weight:700;">
-                      <span style="font-size:12.5px;">원</span>
+                  <div class="settle-row settle-transfer" style="background:var(--accent-soft);gap:6px 8px;">
+                    <div class="settle-names">
+                      <span><strong>${escapeHtml(tr.from)}</strong> → <strong>${escapeHtml(tr.to)}</strong></span>
+                      <span class="settle-conv" data-settle-conv="${idx}"></span>
+                    </div>
+                    <div class="settle-ctrl">
+                      <input type="number" min="1" step="any" inputmode="decimal" class="mono settle-amt" data-settle-input="${idx}" value="${tr.amt}" aria-label="정산 금액">
+                      ${cur.code !== "KRW"
+                        ? `<select class="settle-cur" data-settle-cur="${idx}" aria-label="정산 통화">
+                            <option value="KRW">원</option>
+                            <option value="${cur.code}">${CURRENCY_NAMES[cur.code] || cur.code}</option>
+                          </select>`
+                        : `<span style="font-size:12.5px;">원</span>`}
                       <button class="btn btn-primary btn-sm" data-settle-idx="${idx}" data-settle-from="${escapeHtml(tr.from)}" data-settle-to="${escapeHtml(tr.to)}" type="button">정산 완료</button>
                     </div>
                   </div>
@@ -2098,8 +2181,15 @@
                   </select>
                 </div>
                 <div class="input-box form-full">
-                  <label for="stAmount">정산 금액 (원)</label>
-                  <input id="stAmount" class="mono" type="number" min="1" step="1" required placeholder="50000">
+                  <label for="stAmount">정산 금액</label>
+                  <div class="settle-amt-row">
+                    <input id="stAmount" class="mono" type="number" min="1" step="any" inputmode="decimal" required placeholder="${cur.code !== "KRW" ? "1000" : "50000"}">
+                    ${cur.code !== "KRW" ? `<select id="stCurrency" aria-label="정산 통화">
+                      <option value="${cur.code}" selected>${CURRENCY_NAMES[cur.code] || cur.code} (${cur.code})</option>
+                      <option value="KRW">원 (KRW)</option>
+                    </select>` : ""}
+                  </div>
+                  <div class="settle-preview" id="stPreview"></div>
                 </div>
                 <div class="form-full" style="display:flex;justify-content:flex-end;gap:6px;">
                   <button class="btn btn-primary btn-sm" type="submit">정산 기록</button>
@@ -2110,8 +2200,8 @@
               <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:5px;">
                 <div style="font-size:11.5px;font-weight:700;color:var(--text-2);">중간 정산 기록</div>
                 ${settlements.map(s => `
-                  <div class="settle-row" style="font-size:12.5px;">
-                    <span>✅ ${escapeHtml(s.from)} → ${escapeHtml(s.to)} · <span class="mono">${fmtKrw(s.amountKrw)}</span></span>
+                  <div class="settle-row settle-record" style="font-size:12.5px;">
+                    <span>✅ ${escapeHtml(s.from)} → ${escapeHtml(s.to)} · <span class="mono">${fmtSettleAmt(s)}</span></span>
                     <button class="btn btn-soft btn-sm" data-del-settle="${s.id}" type="button">취소</button>
                   </div>
                 `).join("")}
@@ -2299,19 +2389,65 @@
       });
     }
 
+    // 정산 한 건 만들기 — 원화는 amountKrw만, 현지 통화는 입력한 금액·통화도 함께 남긴다.
+    function buildSettlement(from, to, amount, currency) {
+      const code = currency || "KRW";
+      const entry = { id: "st_" + Date.now(), from, to, amountKrw: toSettleKrw(amount, code) };
+      if (code !== "KRW") {
+        entry.originalAmount = Number(amount);
+        entry.originalCurrency = code;
+      }
+      return entry;
+    }
+
+    function updateSettleConv(idx) {
+      const box = root.querySelector(`[data-settle-conv="${idx}"]`);
+      if (!box) return;
+      const curSel = root.querySelector(`[data-settle-cur="${idx}"]`);
+      const inp = root.querySelector(`[data-settle-input="${idx}"]`);
+      const code = curSel ? curSel.value : "KRW";
+      const val = Number(inp && inp.value) || 0;
+      let txt = "";
+      if (val > 0) {
+        if (code !== "KRW") txt = `≈ ${fmtKrw(toSettleKrw(val, code))}`;
+        else if (cur.code !== "KRW") txt = `≈ ${fmtForeign(fromSettleKrw(val, cur.code), cur.symbol)}`;
+      }
+      box.textContent = txt;
+    }
+
+    root.querySelectorAll("[data-settle-input]").forEach(inp => {
+      inp.addEventListener("input", () => updateSettleConv(inp.dataset.settleInput));
+    });
+
+    root.querySelectorAll("[data-settle-cur]").forEach(curSel => {
+      curSel.dataset.prevCur = curSel.value;
+      curSel.addEventListener("change", () => {
+        const idx = curSel.dataset.settleCur;
+        const inp = root.querySelector(`[data-settle-input="${idx}"]`);
+        const prev = curSel.dataset.prevCur || "KRW";
+        const next = curSel.value;
+        if (inp && next !== prev) {
+          const val = Number(inp.value) || 0;
+          if (val > 0) {
+            const krw = prev === "KRW" ? val : val * krwPerUnit(prev);
+            inp.value = next === "KRW" ? Math.round(krw) : Math.round(krw / krwPerUnit(next));
+          }
+        }
+        curSel.dataset.prevCur = next;
+        updateSettleConv(idx);
+      });
+    });
+    root.querySelectorAll("[data-settle-input]").forEach(inp => updateSettleConv(inp.dataset.settleInput));
+
     root.querySelectorAll("[data-settle-idx]").forEach(btn => {
       btn.addEventListener("click", () => {
         const idx = btn.dataset.settleIdx;
         const inp = root.querySelector(`[data-settle-input="${idx}"]`);
-        const amt = inp ? parseInt(inp.value, 10) : 0;
+        const curSel = root.querySelector(`[data-settle-cur="${idx}"]`);
+        const amt = inp ? Number(inp.value) : 0;
         if (!Number.isFinite(amt) || amt <= 0) return;
         const list = loadSettlements(trip.id);
-        list.push({
-          id: "st_" + Date.now(),
-          from: btn.dataset.settleFrom,
-          to: btn.dataset.settleTo,
-          amountKrw: amt
-        });
+        list.push(buildSettlement(btn.dataset.settleFrom, btn.dataset.settleTo, amt, curSel ? curSel.value : "KRW"));
         saveSettlements(trip.id, list);
         render();
       });
@@ -2319,14 +2455,32 @@
 
     const settleForm = document.getElementById("settleForm");
     if (settleForm) {
+      const stCurSel = document.getElementById("stCurrency");
+      const stAmtInp = document.getElementById("stAmount");
+      const updatePreview = () => {
+        const box = document.getElementById("stPreview");
+        if (!box) return;
+        const code = stCurSel ? stCurSel.value : "KRW";
+        const val = Number(stAmtInp && stAmtInp.value) || 0;
+        let txt = "";
+        if (val > 0) {
+          if (code !== "KRW") txt = `≈ ${fmtKrw(toSettleKrw(val, code))}`;
+          else if (cur.code !== "KRW") txt = `≈ ${fmtForeign(fromSettleKrw(val, cur.code), cur.symbol)}`;
+        }
+        box.textContent = txt;
+        if (stAmtInp) stAmtInp.placeholder = code === "KRW" ? "50000" : "1000";
+      };
+      if (stAmtInp) stAmtInp.addEventListener("input", updatePreview);
+      if (stCurSel) stCurSel.addEventListener("change", updatePreview);
+      updatePreview();
       settleForm.addEventListener("submit", (e) => {
         e.preventDefault();
         const from = document.getElementById("stFrom").value;
         const to = document.getElementById("stTo").value;
-        const amt = parseInt(document.getElementById("stAmount").value, 10);
+        const amt = Number(document.getElementById("stAmount").value);
         if (!from || !to || from === to || !Number.isFinite(amt) || amt <= 0) return;
         const list = loadSettlements(trip.id);
-        list.push({ id: "st_" + Date.now(), from, to, amountKrw: amt });
+        list.push(buildSettlement(from, to, amt, stCurSel ? stCurSel.value : "KRW"));
         saveSettlements(trip.id, list);
         showSettleForm = false;
         render();
