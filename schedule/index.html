@@ -60,13 +60,15 @@
 
   header {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 8px 10px;
     margin-bottom: 12px;
   }
-  header h1 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
-  header p { margin: 2px 0 0; font-size: 12.5px; color: var(--text-2); }
+  header h1 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; }
+  header p { margin: 2px 0 0; font-size: 12.5px; color: var(--text-2); word-break: keep-all; }
+  header .btn { flex-shrink: 0; }
 
   .btn {
     border: none;
