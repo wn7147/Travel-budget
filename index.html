@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>여행 경비 계산기 · 가계부</title>
-<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=1">
-<link rel="icon" type="image/png" href="apple-touch-icon.png?v=1">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2">
+<link rel="icon" type="image/png" href="apple-touch-icon.png?v=2">
 <style>
   :root {
     color-scheme: light dark;
@@ -1165,6 +1165,13 @@
     confirmDeleteId = null;
     confirmDeleteTrip = false;
     showSettleForm = false;
+    // 예전에 지운 여행이면 삭제 목록에서 빠져야 백업·복원에 다시 포함된다.
+    try {
+      const rest = loadDeletedIds().filter(x => x !== tripId);
+      if (rest.length !== loadDeletedIds().length) {
+        localStorage.setItem(USER_DELETED_KEY, JSON.stringify(rest));
+      }
+    } catch (_) {}
     if (userSyncEnabled) {
       ensureUserSyncId();
       scheduleUserPush(0);
