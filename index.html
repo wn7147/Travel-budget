@@ -551,6 +551,184 @@
 
   const FIREBASE_RTDB = "https://travel-budget-aab0b-default-rtdb.firebaseio.com";
 
+  /* ── 개인 백업 동기화 (?u=...) ─────────────────────────────
+     iOS '홈 화면에 추가'는 Safari와 저장소(localStorage)가 따로 놀기 때문에
+     주소에 개인 키(u)를 붙여 두고, 그 키로 파이어베이스 /users/{u}.json에
+     여행 목록을 백업·복원한다. 공유 방(?room=)으로 들어온 경우에는
+     기존처럼 공유 방만 쓰고 개인 백업은 건드리지 않는다. */
+  const USER_SYNC_KEY = "tb_user_sync_id";
+  const USER_DELETED_KEY = "tb_user_deleted";
+
+  const urlParams = new URLSearchParams(location.search);
+  const initialRoom = urlParams.get("room");
+
+  let userSyncId = localStorage.getItem(USER_SYNC_KEY) || null;
+  const userSyncEnabled = !initialRoom;
+  let userPushTimer = null;
+  let isPullingUser = false;
+
+  function makeUserSyncId() {
+    return "u_" + Math.random().toString(36).slice(2, 10);
+  }
+
+  function setUserSyncId(id) {
+    if (!id) return;
+    userSyncId = id;
+    localStorage.setItem(USER_SYNC_KEY, id);
+    if (userSyncEnabled) {
+      try {
+        history.replaceState(null, "", "?u=" + encodeURIComponent(id));
+      } catch (_) {}
+    }
+  }
+
+  function ensureUserSyncId() {
+    if (userSyncId) return userSyncId;
+    const id = makeUserSyncId();
+    setUserSyncId(id);
+    return id;
+  }
+
+  function loadDeletedIds() {
+    try {
+      const raw = localStorage.getItem(USER_DELETED_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function markTripDeleted(tripId) {
+    if (!tripId) return;
+    const arr = loadDeletedIds().filter(x => x !== tripId);
+    arr.push(tripId);
+    localStorage.setItem(USER_DELETED_KEY, JSON.stringify(arr.slice(-300)));
+  }
+
+  function bumpTripUpdated(tripId) {
+    try {
+      const t = JSON.parse(localStorage.getItem("trip_meta_" + tripId));
+      if (!t) return;
+      t.updatedAt = Date.now();
+      localStorage.setItem("trip_meta_" + tripId, JSON.stringify(t));
+    } catch (_) {}
+  }
+
+  function clearTripChildren(tripId) {
+    const prefix = "exp_" + tripId + "_";
+    const toRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(prefix)) toRemove.push(k);
+    }
+    toRemove.forEach(k => localStorage.removeItem(k));
+    localStorage.removeItem("settle_" + tripId);
+  }
+
+  function buildUserPayload() {
+    const deleted = loadDeletedIds();
+    const trips = loadTrips()
+      .filter(t => !deleted.includes(t.id))
+      .map(t => ({
+        trip: {
+          id: t.id,
+          name: t.name,
+          dates: t.dates || "",
+          currency: t.currency,
+          members: t.members,
+          createdAt: t.createdAt || 0,
+          updatedAt: t.updatedAt || t.createdAt || 0,
+          roomId: t.roomId || null
+        },
+        expenses: loadExpenses(t.id),
+        settlements: loadSettlements(t.id)
+      }));
+    return { trips: trips, updatedAt: Date.now() };
+  }
+
+  async function pushUserData() {
+    if (!userSyncEnabled || !userSyncId) return;
+    if (loadTrips().length === 0 && loadDeletedIds().length === 0) return;
+    try {
+      await fetch(`${FIREBASE_RTDB}/users/${encodeURIComponent(userSyncId)}.json`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(buildUserPayload())
+      });
+    } catch (_) {}
+  }
+
+  function scheduleUserPush(delay) {
+    if (!userSyncEnabled || !userSyncId) return;
+    if (userPushTimer) clearTimeout(userPushTimer);
+    userPushTimer = setTimeout(() => {
+      userPushTimer = null;
+      pushUserData();
+    }, typeof delay === "number" ? delay : 500);
+  }
+
+  function applyRemoteUserTrip(entry) {
+    const rt = entry && entry.trip;
+    if (!rt || !rt.id) return false;
+    const meta = {
+      id: rt.id,
+      name: rt.name || "여행",
+      dates: rt.dates || "",
+      currency: rt.currency || "JPY",
+      members: Array.isArray(rt.members) && rt.members.length ? rt.members : ["나"],
+      createdAt: rt.createdAt || Date.now(),
+      updatedAt: rt.updatedAt || (entry.updatedAt || Date.now())
+    };
+    if (rt.roomId) {
+      meta.roomId = rt.roomId;
+      meta.lastSync = entry.updatedAt || meta.updatedAt;
+    }
+    localStorage.setItem("trip_meta_" + meta.id, JSON.stringify(meta));
+    clearTripChildren(meta.id);
+    if (Array.isArray(entry.expenses)) {
+      entry.expenses.forEach(it => {
+        if (it && it.id) saveExpense(meta.id, it, true);
+      });
+    }
+    saveSettlements(meta.id, Array.isArray(entry.settlements) ? entry.settlements : [], true);
+    return true;
+  }
+
+  async function pullUserData(shouldRender) {
+    if (!userSyncEnabled || !userSyncId || isPullingUser) return;
+    isPullingUser = true;
+    let changed = false;
+    let needPush = false;
+    try {
+      const resp = await fetch(`${FIREBASE_RTDB}/users/${encodeURIComponent(userSyncId)}.json`);
+      if (resp.ok) {
+        const data = await resp.json();
+        const remoteTrips = (data && Array.isArray(data.trips)) ? data.trips : [];
+        const deleted = loadDeletedIds();
+        const locals = loadTrips();
+        remoteTrips.forEach(entry => {
+          const rt = entry && entry.trip;
+          if (!rt || !rt.id || deleted.includes(rt.id)) return;
+          const local = locals.find(x => x.id === rt.id);
+          const remoteUts = rt.updatedAt || entry.updatedAt || 0;
+          const localUts = local ? (local.updatedAt || local.createdAt || 0) : 0;
+          if (!local || remoteUts > localUts) {
+            if (applyRemoteUserTrip(entry)) changed = true;
+          } else if (localUts > remoteUts) {
+            needPush = true;
+          }
+        });
+        const remoteIds = remoteTrips.map(e => (e && e.trip ? e.trip.id : null)).filter(Boolean);
+        if (locals.some(l => !deleted.includes(l.id) && !remoteIds.includes(l.id))) needPush = true;
+        if (deleted.some(id => remoteIds.includes(id))) needPush = true;
+      }
+    } catch (_) {}
+    isPullingUser = false;
+    if (changed && shouldRender && !showForm && !showSettleForm && !showCreateTrip) render();
+    if (needPush) scheduleUserPush(300);
+  }
+
   function loadSettlements(tripId) {
     try {
       const raw = localStorage.getItem("settle_" + tripId);
@@ -562,7 +740,11 @@
   }
   function saveSettlements(tripId, list, skipSync) {
     localStorage.setItem("settle_" + tripId, JSON.stringify(list));
-    if (!skipSync) syncPush(tripId);
+    if (!skipSync) {
+      bumpTripUpdated(tripId);
+      syncPush(tripId);
+      scheduleUserPush();
+    }
   }
 
   function loadTrips() {
@@ -585,6 +767,7 @@
   }
 
   function removeTripCompletely(tripId) {
+    markTripDeleted(tripId);
     localStorage.removeItem("trip_meta_" + tripId);
     localStorage.removeItem("rate_" + tripId);
     const toRemove = [];
@@ -594,6 +777,8 @@
       if (k && k.startsWith(prefix)) toRemove.push(k);
     }
     toRemove.forEach(k => localStorage.removeItem(k));
+    localStorage.removeItem("settle_" + tripId);
+    scheduleUserPush(0);
   }
 
   function getRate(trip) {
@@ -673,12 +858,20 @@
 
   function saveExpense(tripId, item, skipSync) {
     localStorage.setItem("exp_" + tripId + "_" + item.id, JSON.stringify(item));
-    if (!skipSync) syncPush(tripId);
+    if (!skipSync) {
+      bumpTripUpdated(tripId);
+      syncPush(tripId);
+      scheduleUserPush();
+    }
   }
 
   function deleteExpense(tripId, itemId, skipSync) {
     localStorage.removeItem("exp_" + tripId + "_" + itemId);
-    if (!skipSync) syncPush(tripId);
+    if (!skipSync) {
+      bumpTripUpdated(tripId);
+      syncPush(tripId);
+      scheduleUserPush();
+    }
   }
 
   async function syncPush(tripId) {
@@ -766,6 +959,8 @@
     trip.roomId = roomId;
     saveTripMeta(trip);
     await syncPush(trip.id);
+    bumpTripUpdated(trip.id);
+    scheduleUserPush(0);
     showShareBanner = true;
     const shareUrl = `${location.origin}${location.pathname}?room=${roomId}`;
     try {
@@ -852,8 +1047,12 @@
         .filter(Boolean);
       const members = rawMembers.length > 0 ? Array.from(new Set(rawMembers)) : ["나"];
       const id = "t_" + Date.now() + "_" + Math.random().toString(36).slice(2, 5);
-      const trip = { id, name, dates, currency, members, createdAt: Date.now() };
+      const trip = { id, name, dates, currency, members, createdAt: Date.now(), updatedAt: Date.now() };
       saveTripMeta(trip);
+      if (userSyncEnabled) {
+        ensureUserSyncId();
+        scheduleUserPush(0);
+      }
       activeTripId = id;
       sessionStorage.setItem("active_trip_id", id);
       showCreateTrip = false;
@@ -1676,17 +1875,48 @@
     }
   }
 
-  const urlParams = new URLSearchParams(location.search);
-  const initialRoom = urlParams.get("room");
-  if (initialRoom) {
-    syncPull(initialRoom, true);
-  }
+  (async function initSync() {
+    if (initialRoom) {
+      // 공유 방 우선: 공유 방만 불러오고 개인 백업(?u=)은 손대지 않는다.
+      render();
+      await syncPull(initialRoom, true);
+      render();
+      return;
+    }
+    if (userSyncEnabled) {
+      const urlUser = urlParams.get("u");
+      if (urlUser) {
+        // 주소에 개인 키가 있으면 그 키를 이 기기의 개인 키로 저장하고 불러온다.
+        userSyncId = urlUser.trim();
+        localStorage.setItem(USER_SYNC_KEY, userSyncId);
+      } else if (userSyncId || loadTrips().length > 0) {
+        // 이미 쓰던 키나 여행이 있으면 주소에 키를 붙이고 바로 백업한다.
+        ensureUserSyncId();
+      }
+    }
+    render();
+    if (userSyncEnabled && userSyncId) {
+      await pullUserData(true);
+      await pushUserData();
+    }
+  })();
+
   setInterval(() => {
     const t = loadTrips().find(x => x.id === activeTripId);
     if (t && t.roomId) syncPull(t.roomId, false);
-  }, 3500);
+    if (userSyncEnabled && userSyncId) pullUserData(true);
+  }, 4000);
 
-  render();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    if (initialRoom) { syncPull(initialRoom, false); return; }
+    if (userSyncEnabled && userSyncId) pullUserData(true);
+  });
+
+  window.addEventListener("focus", () => {
+    if (initialRoom) { syncPull(initialRoom, false); return; }
+    if (userSyncEnabled && userSyncId) pullUserData(true);
+  });
 })();
 </script>
 </body>

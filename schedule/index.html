@@ -383,6 +383,16 @@
 
   const syncKey = getOrCreateKey();
 
+  // iOS '홈 화면에 추가'를 눌러도 같은 스케줄 키가 따라가도록 주소창에 ?k=를 붙여 둔다.
+  // (?done=... 으로 들어온 경우에도 완료 처리 후에는 ?k=만 남긴다)
+  function setAddressKey() {
+    const want = "?k=" + encodeURIComponent(syncKey);
+    if (location.search !== want) {
+      try { history.replaceState(null, "", want); } catch (_) {}
+    }
+  }
+  setAddressKey();
+
   function todayIso() {
     const d = new Date();
     const y = d.getFullYear();
