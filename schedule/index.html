@@ -589,7 +589,7 @@
   let activeMenuTab = sessionStorage.getItem("sched_menu_tab") || "calendar"; // calendar | todo
   let editingId = null;
   let showRangeOpt = false;
-  let selectedColor = "#3b66f5";
+  let selectedColor = ""; // "" = 테마 색(var(--accent)) 따라감. 직접 고른 색만 hex로 저장.
   let draftTitle = "";
   let draftMemo = "";
   let draftEndDate = "";
@@ -878,7 +878,7 @@ Script.complete();`;
                       }
                       if (sCol === -1 || eCol === -1 || eCol < sCol) return "";
                       const span = eCol - sCol + 1;
-                      return `<button type="button" class="cal-bar ${mb.done ? "done" : ""}" data-day="${mb.date < wStart ? wStart : mb.date}" style="grid-column:${sCol + 1} / span ${span};background:${mb.color || "#3b66f5"};">${escapeHtml(mb.title)}</button>`;
+                      return `<button type="button" class="cal-bar ${mb.done ? "done" : ""}" data-day="${mb.date < wStart ? wStart : mb.date}" style="grid-column:${sCol + 1} / span ${span};background:${mb.color || "var(--accent)"};">${escapeHtml(mb.title)}</button>`;
                     }).join("")}
                   </div>
                 ` : ""}
@@ -920,6 +920,8 @@ Script.complete();`;
                 <input id="scEndDate" type="date" min="${selectedDate}" value="${draftEndDate && draftEndDate >= selectedDate ? draftEndDate : selectedDate}" style="border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:8px;padding:5px 8px;font-family:inherit;">
               </div>
               <div class="color-dots">
+                <span style="font-size:11px;color:var(--text-2);font-weight:650;margin-right:2px;">기본</span>
+                <button type="button" class="cdot ${selectedColor === "" ? "active" : ""}" data-pick-color="" title="기본(테마 색)" aria-label="기본(테마 색)" style="background:var(--accent);"></button>
                 ${PALETTE.map(col => `<button type="button" class="cdot ${selectedColor === col ? "active" : ""}" data-pick-color="${col}" style="background:${col};"></button>`).join("")}
               </div>
             </div>
@@ -1144,10 +1146,12 @@ Script.complete();`;
         const endDate = (showRangeOpt && endEl && endEl.value > selectedDate) ? endEl.value : "";
         if (!title) return;
         const list = loadItems();
+        // 색을 직접 고르지 않았으면 ""로 저장해 테마 색(🎨)을 따라가게 한다.
         list.push({ id: "s_" + Date.now(), title, memo, date: selectedDate, endDate, color: selectedColor, done: false });
         draftTitle = "";
         draftMemo = "";
         draftEndDate = "";
+        selectedColor = "";
         showRangeOpt = false;
         await saveItems(list);
         render();
