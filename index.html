@@ -920,6 +920,8 @@
   let confirmDeleteTrip = false;
   let showCatStats = false;
   let showSettleForm = false;
+  // 중간 정산 기록도 기본은 접힘 — 취소하거나 다시 그려도 펼쳐 둔 상태를 기억한다.
+  let showSettleRecords = false;
   // 통화별 정산은 기본 접힘 — 펼쳐 둔 통화만 기억했다가 다시 그려도 그대로 둔다.
   let openSettleCurs = new Set();
   let showShareBanner = false;
@@ -1461,6 +1463,7 @@
     confirmDeleteId = null;
     confirmDeleteTrip = false;
     showSettleForm = false;
+    showSettleRecords = false;
     // 예전에 지운 여행이면 삭제 목록에서 빠져야 백업·복원에 다시 포함된다.
     try {
       const rest = loadDeletedIds().filter(x => x !== tripId);
@@ -2324,17 +2327,24 @@
               </form>
             ` : ""}
             ${settlements.length > 0 ? `
-              <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:5px;">
-                <div style="font-size:11.5px;font-weight:700;color:var(--text-2);">중간 정산 기록</div>
-                ${settlements.slice().reverse().map(s => {
-                  const code = settleCurOf(s);
-                  return `
-                  <div class="settle-row settle-record" style="font-size:12.5px;">
-                    <span>✅ ${escapeHtml(s.from)} → ${escapeHtml(s.to)} · <span class="mono">${fmtCur(settleAmtOf(s), code)}</span></span>
-                    <button class="btn btn-soft btn-sm" data-del-settle="${s.id}" type="button">취소</button>
+              <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
+                <button id="toggleSettleRecordsBtn" type="button" aria-expanded="${showSettleRecords ? "true" : "false"}" style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;background:none;border:none;color:var(--text);font-family:inherit;cursor:pointer;padding:0;text-align:left;">
+                  <span style="font-size:11.5px;font-weight:700;color:var(--text-2);">중간 정산 기록 <span style="font-weight:600;">(${settlements.length}건)</span></span>
+                  <span style="font-size:11.5px;color:var(--text-2);font-weight:600;white-space:nowrap;">${showSettleRecords ? "접기 ▴" : "펼쳐 보기 ▾"}</span>
+                </button>
+                ${showSettleRecords ? `
+                  <div style="display:flex;flex-direction:column;gap:5px;margin-top:8px;">
+                    ${settlements.slice().reverse().map(s => {
+                      const code = settleCurOf(s);
+                      return `
+                      <div class="settle-row settle-record" style="font-size:12.5px;">
+                        <span>✅ ${escapeHtml(s.from)} → ${escapeHtml(s.to)} · <span class="mono">${fmtCur(settleAmtOf(s), code)}</span></span>
+                        <button class="btn btn-soft btn-sm" data-del-settle="${s.id}" type="button">취소</button>
+                      </div>
+                    `;
+                    }).join("")}
                   </div>
-                `;
-                }).join("")}
+                ` : ""}
               </div>
             ` : ""}
           </section>
@@ -2520,6 +2530,15 @@
       });
     }
 
+    // 중간 정산 기록 펼치기/접기 — 취소해도 펼쳐 둔 상태가 유지되게 변수에 기억한다.
+    const toggleSettleRecordsBtn = document.getElementById("toggleSettleRecordsBtn");
+    if (toggleSettleRecordsBtn) {
+      toggleSettleRecordsBtn.addEventListener("click", () => {
+        showSettleRecords = !showSettleRecords;
+        render();
+      });
+    }
+
     // 통화별 정산 펼치기/접기 — 다시 그려도 펼쳐 둔 통화는 그대로 열려 있게 Set에 기억한다.
     root.querySelectorAll("[data-settle-cur-toggle]").forEach(btn => {
       btn.addEventListener("click", () => {
@@ -2555,6 +2574,7 @@
         const list = loadSettlements(trip.id);
         list.push(buildSettlement(btn.dataset.settleFrom, btn.dataset.settleTo, amt, code));
         saveSettlements(trip.id, list);
+        showSettleRecords = true;
         render();
       });
     });
@@ -2572,6 +2592,7 @@
         list.push(buildSettlement(from, to, amt, stCurSel ? stCurSel.value : "KRW"));
         saveSettlements(trip.id, list);
         showSettleForm = false;
+        showSettleRecords = true;
         render();
       });
     }
