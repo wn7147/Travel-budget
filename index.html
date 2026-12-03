@@ -504,10 +504,90 @@
     border: 1px solid var(--border);
     border-radius: var(--radius);
   }
+
+  /* 공유 링크로 참여 */
+  .trip-tab.join-tab {
+    background: var(--surface-2);
+    border-color: transparent;
+    color: var(--text-2);
+  }
+  .join-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    background: rgba(8, 10, 14, 0.55);
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+  }
+  .join-modal[hidden] { display: none; }
+  .join-sheet {
+    width: 100%;
+    max-width: 420px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 16px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.3);
+  }
+  .join-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .join-head strong { font-size: 14.5px; }
+  .join-x {
+    border: none;
+    background: var(--surface-2);
+    color: var(--text-2);
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .join-desc {
+    margin: 8px 0 10px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--text-2);
+  }
+  .join-input {
+    width: 100%;
+    padding: 10px 11px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 16px !important;
+    font-family: inherit;
+    outline: none;
+  }
+  .join-input:focus { border-color: var(--accent); }
+  .join-error { margin: 8px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--red); }
+  .join-error[hidden] { display: none; }
+  .join-actions { display: flex; gap: 8px; margin-top: 12px; }
 </style>
 </head>
 <body>
 <div class="app" id="appRoot"></div>
+
+<div class="join-modal" id="joinModal" hidden>
+  <div class="join-sheet" role="dialog" aria-modal="true" aria-labelledby="joinTitle">
+    <div class="join-head">
+      <strong id="joinTitle">🔗 공유 링크로 참여</strong>
+      <button class="join-x" id="joinCloseBtn" type="button" aria-label="닫기">✕</button>
+    </div>
+    <p class="join-desc">친구가 보낸 공유 링크를 붙여넣으면 내 가계부에 여행이 추가되고, 같이 기록할 수 있어요.</p>
+    <input class="join-input" id="joinInput" type="text" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://...?room=tb_xxxx 또는 tb_xxxx">
+    <p class="join-error" id="joinError" hidden>공유 방을 찾을 수 없어요. 링크나 방 코드를 다시 확인해 주세요.</p>
+    <div class="join-actions">
+      <button class="btn btn-soft" id="joinCancelBtn" type="button" style="flex:1;">취소</button>
+      <button class="btn btn-primary" id="joinSubmitBtn" type="button" style="flex:2;">참여하기</button>
+    </div>
+  </div>
+</div>
 
 <script>
 (function () {
@@ -550,6 +630,7 @@
   let showShareBanner = false;
   let shareCopied = false;
   let isSyncingRoom = false;
+  let isJoiningRoom = false;
 
   const FIREBASE_RTDB = "https://travel-budget-aab0b-default-rtdb.firebaseio.com";
 
@@ -979,6 +1060,116 @@
     render();
   }
 
+  /* ── 공유 링크로 참여 ───────────────────────────────────────
+     친구가 보낸 ?room=tb_xxxx 링크(또는 방 코드)를 붙여넣으면
+     파이어베이스 /rooms/{roomId} 를 읽어 내 여행 목록에 추가한다. */
+  const JOIN_NOT_FOUND = "공유 방을 찾을 수 없어요. 링크나 방 코드를 다시 확인해 주세요.";
+
+  function openJoinModal() {
+    const modal = document.getElementById("joinModal");
+    if (!modal) return;
+    const err = document.getElementById("joinError");
+    if (err) err.hidden = true;
+    modal.hidden = false;
+    document.body.style.overflow = "hidden";
+    setTimeout(() => {
+      const inp = document.getElementById("joinInput");
+      if (inp) inp.focus();
+    }, 60);
+  }
+
+  function closeJoinModal() {
+    const modal = document.getElementById("joinModal");
+    if (!modal) return;
+    modal.hidden = true;
+    document.body.style.overflow = "";
+    const err = document.getElementById("joinError");
+    if (err) err.hidden = true;
+  }
+
+  function setJoinError(msg) {
+    const err = document.getElementById("joinError");
+    if (!err) return;
+    err.textContent = msg || JOIN_NOT_FOUND;
+    err.hidden = !msg;
+  }
+
+  function extractRoomId(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return null;
+    const valid = v => /^tb_[A-Za-z0-9_-]{2,64}$/.test(v);
+    let candidate = null;
+    try {
+      const u = new URL(s, location.href);
+      const r = u.searchParams.get("room");
+      if (r) candidate = r.trim();
+    } catch (_) {}
+    if (!candidate) {
+      const m = s.match(/[?&]room=([^&#\s]+)/);
+      if (m) {
+        try { candidate = decodeURIComponent(m[1]).trim(); } catch (_) { candidate = m[1].trim(); }
+      }
+    }
+    if (!candidate) {
+      const c = s.match(/tb_[A-Za-z0-9_-]{2,64}/);
+      if (c) candidate = c[0];
+    }
+    return candidate && valid(candidate) ? candidate : null;
+  }
+
+  async function joinSharedRoom() {
+    if (isJoiningRoom) return;
+    const input = document.getElementById("joinInput");
+    const btn = document.getElementById("joinSubmitBtn");
+    if (!input || !btn) return;
+    const roomId = extractRoomId(input.value);
+    setJoinError(null);
+    if (!roomId) {
+      setJoinError(JOIN_NOT_FOUND);
+      input.focus();
+      return;
+    }
+    isJoiningRoom = true;
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "확인 중…";
+    let data = null;
+    let netError = false;
+    try {
+      const resp = await fetch(`${FIREBASE_RTDB}/rooms/${encodeURIComponent(roomId)}.json`);
+      if (resp.ok) data = await resp.json();
+      else netError = resp.status >= 500;
+    } catch (_) {
+      netError = true;
+    }
+    isJoiningRoom = false;
+    btn.disabled = false;
+    btn.textContent = label;
+    const tripId = (data && data.trip) ? applyRemoteRoomData(roomId, data) : false;
+    if (!tripId) {
+      setJoinError(netError ? "연결에 실패했어요. 잠시 후 다시 시도해 주세요." : JOIN_NOT_FOUND);
+      input.focus();
+      return;
+    }
+    activeTripId = tripId;
+    sessionStorage.setItem("active_trip_id", activeTripId);
+    showCreateTrip = false;
+    showForm = false;
+    editingId = null;
+    expandedId = null;
+    confirmDeleteId = null;
+    confirmDeleteTrip = false;
+    showSettleForm = false;
+    if (userSyncEnabled) {
+      ensureUserSyncId();
+      scheduleUserPush(0);
+    }
+    input.value = "";
+    closeJoinModal();
+    render();
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }
+
   function toKrw(amount, currency, rate, unit) {
     if (currency === "KRW") return Math.round(amount);
     return Math.round(amount * (rate / (unit || 1)));
@@ -1033,6 +1224,10 @@
             </div>
           </form>
         </section>
+        <section class="card" style="margin-top:10px;">
+          <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:var(--text-2);">친구가 보낸 여행 가계부 링크가 있다면 같이 기록할 수 있어요.</p>
+          <button class="btn btn-soft" id="joinSharedBtnWelcome" type="button" style="width:100%;">🔗 공유 링크로 참여</button>
+        </section>
       </div>
     `;
 
@@ -1042,6 +1237,9 @@
         render();
       });
     }
+
+    const joinWelcomeBtn = document.getElementById("joinSharedBtnWelcome");
+    if (joinWelcomeBtn) joinWelcomeBtn.addEventListener("click", openJoinModal);
 
     document.getElementById("createTripForm").addEventListener("submit", (e) => {
       e.preventDefault();
@@ -1230,6 +1428,7 @@
       <div class="trip-tabs">
         ${trips.map(t => `<button class="trip-tab ${t.id === activeTripId ? "active" : ""}" data-trip="${t.id}" type="button">${escapeHtml(t.name)}</button>`).join("")}
         <button class="trip-tab add-tab" id="addTripBtn" type="button">+ 새 여행</button>
+        <button class="trip-tab join-tab" id="joinSharedBtn" type="button">🔗 공유 링크로 참여</button>
       </div>
 
       <section class="summary-card">
@@ -1566,6 +1765,9 @@
       render();
     });
 
+    const joinSharedBtn = document.getElementById("joinSharedBtn");
+    if (joinSharedBtn) joinSharedBtn.addEventListener("click", openJoinModal);
+
     const shareTripBtn = document.getElementById("shareTripBtn");
     if (shareTripBtn) {
       shareTripBtn.addEventListener("click", () => {
@@ -1881,6 +2083,37 @@
       });
     }
   }
+
+  /* 공유 링크로 참여 모달: 한 번만 바인딩 (입력값이 render에 지워지지 않도록 body에 고정) */
+  (function bindJoinModal() {
+    const closeBtn = document.getElementById("joinCloseBtn");
+    if (closeBtn) closeBtn.addEventListener("click", closeJoinModal);
+    const cancelBtn = document.getElementById("joinCancelBtn");
+    if (cancelBtn) cancelBtn.addEventListener("click", closeJoinModal);
+    const submitBtn = document.getElementById("joinSubmitBtn");
+    if (submitBtn) submitBtn.addEventListener("click", joinSharedRoom);
+    const input = document.getElementById("joinInput");
+    if (input) {
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          joinSharedRoom();
+        }
+      });
+      input.addEventListener("input", () => setJoinError(null));
+    }
+    const modal = document.getElementById("joinModal");
+    if (modal) {
+      modal.addEventListener("click", (e) => {
+        if (e.target === modal) closeJoinModal();
+      });
+    }
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      const m = document.getElementById("joinModal");
+      if (m && !m.hidden) closeJoinModal();
+    });
+  })();
 
   (async function initSync() {
     if (initialRoom) {
