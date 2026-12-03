@@ -1405,6 +1405,9 @@
     const root = document.getElementById("appRoot");
     root.innerHTML = `
       <div class="welcome-wrap">
+        <div style="display:flex;justify-content:flex-end;margin-bottom:2px;">
+          <button class="btn btn-soft btn-sm" id="themeBtnWelcome" type="button" aria-label="테마 색" title="테마 색">🎨</button>
+        </div>
         <div class="welcome-hero">
           <div class="emoji">🧳</div>
           <h2>새 여행 만들기</h2>
@@ -1452,6 +1455,8 @@
 
     const joinWelcomeBtn = document.getElementById("joinSharedBtnWelcome");
     if (joinWelcomeBtn) joinWelcomeBtn.addEventListener("click", openJoinModal);
+    const themeWelcomeBtn = document.getElementById("themeBtnWelcome");
+    if (themeWelcomeBtn) themeWelcomeBtn.addEventListener("click", openThemeModal);
 
     document.getElementById("createTripForm").addEventListener("submit", (e) => {
       e.preventDefault();
