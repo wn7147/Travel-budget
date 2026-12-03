@@ -510,6 +510,11 @@
     background: var(--surface-2);
     border-color: transparent;
     color: var(--text-2);
+    /* 여행이 많아 탭 바가 넘쳐도 오른쪽에 붙어 항상 보이게 */
+    position: sticky;
+    right: 0;
+    align-self: center;
+    box-shadow: -10px 0 10px -6px var(--bg), -1px 0 0 var(--border);
   }
   .join-modal {
     position: fixed;
