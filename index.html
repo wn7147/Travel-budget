@@ -555,6 +555,56 @@
   .cat-exp-sub { margin-top: 3px; display: flex; flex-wrap: wrap; gap: 0 4px; font-size: 11px; color: var(--text-2); }
   .cat-exp-date { font-variant-numeric: tabular-nums; }
 
+  /* 공동 회비 */
+  .pool-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--green-soft);
+    color: var(--green);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.5;
+    vertical-align: 1px;
+  }
+  .pool-rows { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+  .pool-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; color: var(--text-2); }
+  .pool-row.pool-left {
+    margin-top: 3px;
+    padding-top: 7px;
+    border-top: 1px dashed var(--border);
+    color: var(--text);
+    font-weight: 700;
+  }
+  .pool-row .neg { color: var(--red); }
+  .pool-left-sub { font-size: 11px; font-weight: 600; color: var(--text-2); margin-left: 5px; }
+  .pool-per { margin-top: 1px; font-size: 11px; color: var(--text-2); text-align: right; }
+  .pool-empty { margin: 8px 0 0; font-size: 11.5px; line-height: 1.55; color: var(--text-3); }
+  .pool-hint { margin: 0; font-size: 11px; color: var(--text-2); line-height: 1.5; }
+  .pool-form-row { display: flex; gap: 6px; align-items: center; }
+  .pool-input {
+    flex: 1;
+    min-width: 0;
+    padding: 7px 9px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13px;
+  }
+  .pool-select {
+    width: 92px;
+    padding: 7px 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13px;
+  }
+
   .empty-state {
     text-align: center;
     padding: 32px 14px;
@@ -753,6 +803,8 @@
   let liveRateSource = (window.initialData && window.initialData.rates) ? "신한 트래블" : "국제 기준";
   let isRefreshingRate = false;
 
+  const POOL_PAYER = "공동 회비";
+
   const CAT_ICONS = {
     "항공": "✈️",
     "숙소": "🏨",
@@ -771,6 +823,7 @@
   let editingId = null;
   let expandedId = null;
   let expandedCats = new Set();
+  let poolFormOpen = false;
   let confirmDeleteId = null;
   let confirmDeleteTrip = false;
   let showCatStats = false;
@@ -875,7 +928,9 @@
           members: t.members,
           createdAt: t.createdAt || 0,
           updatedAt: t.updatedAt || t.createdAt || 0,
-          roomId: t.roomId || null
+          roomId: t.roomId || null,
+          poolAmount: Number(t.poolAmount) || 0,
+          poolCurrency: t.poolCurrency || t.currency || "KRW"
         },
         expenses: loadExpenses(t.id),
         settlements: loadSettlements(t.id)
@@ -914,7 +969,9 @@
       currency: rt.currency || "JPY",
       members: Array.isArray(rt.members) && rt.members.length ? rt.members : ["나"],
       createdAt: rt.createdAt || Date.now(),
-      updatedAt: rt.updatedAt || (entry.updatedAt || Date.now())
+      updatedAt: rt.updatedAt || (entry.updatedAt || Date.now()),
+      poolAmount: Number(rt.poolAmount) || 0,
+      poolCurrency: rt.poolCurrency || rt.currency || "KRW"
     };
     if (rt.roomId) {
       meta.roomId = rt.roomId;
@@ -1120,7 +1177,7 @@
     t.lastSync = now;
     saveTripMeta(t);
     const payload = {
-      trip: { id: t.id, name: t.name, dates: t.dates || "", currency: t.currency, members: t.members, createdAt: t.createdAt || now, roomId: t.roomId },
+      trip: { id: t.id, name: t.name, dates: t.dates || "", currency: t.currency, members: t.members, createdAt: t.createdAt || now, roomId: t.roomId, poolAmount: Number(t.poolAmount) || 0, poolCurrency: t.poolCurrency || t.currency || "KRW" },
       expenses: loadExpenses(tripId),
       settlements: loadSettlements(tripId),
       updatedAt: now
@@ -1146,6 +1203,8 @@
       members: Array.isArray(data.trip.members) && data.trip.members.length ? data.trip.members : ["나", "동행1"],
       createdAt: data.trip.createdAt || Date.now(),
       roomId: roomId,
+      poolAmount: Number(data.trip.poolAmount) || 0,
+      poolCurrency: data.trip.poolCurrency || data.trip.currency || "KRW",
       lastSync: data.updatedAt || Date.now()
     };
     saveTripMeta(meta);
@@ -1530,7 +1589,7 @@
         .filter(Boolean);
       const members = rawMembers.length > 0 ? Array.from(new Set(rawMembers)) : ["나"];
       const id = "t_" + Date.now() + "_" + Math.random().toString(36).slice(2, 5);
-      const trip = { id, name, dates, currency, members, createdAt: Date.now(), updatedAt: Date.now() };
+      const trip = { id, name, dates, currency, members, createdAt: Date.now(), updatedAt: Date.now(), poolAmount: 0, poolCurrency: currency };
       saveTripMeta(trip);
       if (userSyncEnabled) {
         ensureUserSyncId();
@@ -1576,15 +1635,29 @@
 
       if (it.split !== "exclude") {
         sharedKrw += k;
-        if (paidBy[it.payer] !== undefined) paidBy[it.payer] += k;
-        if (it.split === "equal") {
-          const share = k / trip.members.length;
-          trip.members.forEach(m => { owedBy[m] += share; });
-        } else if (it.split === "personal") {
-          if (owedBy[it.payer] !== undefined) owedBy[it.payer] += k;
+        // 공동 회비로 쓴 지출은 총 지출·1인당 부담에는 들어가되,
+        // 개인끼리 주고받을 돈(결제자별 정산)에서는 빠진다.
+        if (it.payer !== POOL_PAYER) {
+          if (paidBy[it.payer] !== undefined) paidBy[it.payer] += k;
+          if (it.split === "equal") {
+            const share = k / trip.members.length;
+            trip.members.forEach(m => { owedBy[m] += share; });
+          } else if (it.split === "personal") {
+            if (owedBy[it.payer] !== undefined) owedBy[it.payer] += k;
+          }
         }
       }
     }
+
+    // 공동 회비 지갑 (모은 회비 − 공동 회비 지출)
+    const poolCur = CURRENCIES[trip.poolCurrency] || CURRENCIES.KRW;
+    const poolAmount = Number(trip.poolAmount) || 0;
+    const poolKrw = poolAmount > 0 ? toKrw(poolAmount, poolCur.code, rate, poolCur.unit) : 0;
+    let poolUsedKrw = 0;
+    for (const it of items) {
+      if (it.payer === POOL_PAYER) poolUsedKrw += toKrw(it.amount, it.currency, rate, cur.unit);
+    }
+    const poolLeftKrw = poolKrw - poolUsedKrw;
 
     const n = trip.members.length;
     const perPerson = Math.round(sharedKrw / n);
@@ -1801,7 +1874,11 @@
                 <label for="expPayer">결제자</label>
                 <select id="expPayer">
                   ${trip.members.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join("")}
+                  <option value="${POOL_PAYER}">💰 ${POOL_PAYER}</option>
                 </select>
+              </div>
+              <div class="input-box form-full" id="poolHintBox" style="display:none;">
+                <p class="pool-hint">결제자를 <strong>공동 회비</strong>로 고르면 이 지출은 결제자별 정산(보낼·받을 돈)에서 빠지고, 아래 💰 공동 회비 지갑에서만 빠져나간 것으로 계산돼요.</p>
               </div>
               <div class="input-box form-full">
                 <label for="expSplit">정산 방식</label>
@@ -1839,7 +1916,8 @@
                       <div>
                         ${dayItems.map(it => {
                           const krw = toKrw(it.amount, it.currency, rate, cur.unit);
-                          const splitLabel = it.split === "exclude" ? "분담제외" : it.split === "personal" ? `${it.payer} 개인` : `${n}인 N빵`;
+                          const isPoolItem = it.payer === POOL_PAYER;
+                          const splitLabel = isPoolItem ? "회비 사용" : it.split === "exclude" ? "분담제외" : it.split === "personal" ? `${it.payer} 개인` : `${n}인 N빵`;
                           const isOpen = expandedId === it.id;
                           const isDelConfirm = confirmDeleteId === it.id;
                           return `
@@ -1850,7 +1928,7 @@
                                     <div class="exp-title">${CAT_ICONS[it.category] || "📌"} ${escapeHtml(it.title)}</div>
                                     <div class="exp-sub">
                                       <span class="${it.method === "현금" ? "cash-dot" : ""}">${escapeHtml(it.method)}</span>
-                                      · ${escapeHtml(it.payer)} · ${escapeHtml(splitLabel)}
+                                      · ${isPoolItem ? `<span class="pool-badge">${POOL_PAYER}</span>` : escapeHtml(it.payer)} · ${escapeHtml(splitLabel)}
                                       ${it.note ? ` · ${escapeHtml(it.note)}` : ""}
                                     </div>
                                   </div>
@@ -1907,6 +1985,49 @@
               </div>
             </section>
           ` : ""}
+
+          <section class="card" style="padding:12px 16px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <h2 class="card-title" style="font-size:14.5px;">💰 공동 회비 지갑</h2>
+              <button class="btn btn-soft btn-sm" id="togglePoolBtn" type="button">${poolFormOpen ? "닫기" : poolAmount > 0 || poolUsedKrw > 0 ? "회비 수정" : "+ 회비 넣기"}</button>
+            </div>
+            ${poolAmount > 0 || poolUsedKrw > 0 ? `
+              <div class="pool-rows">
+                <div class="pool-row">
+                  <span>모은 회비</span>
+                  <span class="mono">${poolAmount > 0
+                    ? (poolCur.code === "KRW" ? fmtKrw(poolAmount) : `${fmtForeign(poolAmount, poolCur.symbol)}<span class="pool-left-sub">₩${Math.round(poolKrw).toLocaleString("ko-KR")}</span>`)
+                    : `<span style="color:var(--text-3);">아직 없음</span>`}</span>
+                </div>
+                <div class="pool-row">
+                  <span>공동 회비로 쓴 지출</span>
+                  <span class="mono">${fmtKrw(poolUsedKrw)}</span>
+                </div>
+                <div class="pool-row pool-left">
+                  <span>남은 잔돈${poolCur.code !== "KRW" && poolAmount > 0 ? `<span class="pool-left-sub">≈${fmtForeign(Math.abs(poolLeftKrw) / (rate / (poolCur.unit || 1)), poolCur.symbol)}</span>` : ""}</span>
+                  <span class="mono ${poolLeftKrw < 0 ? "neg" : ""}">${fmtKrw(poolLeftKrw)}</span>
+                </div>
+                <div class="pool-per">1인당 <strong class="mono">${fmtKrw(poolLeftKrw / n)}</strong>${poolLeftKrw < 0 ? " · 회비보다 많이 썼어요" : ""}</div>
+              </div>
+            ` : `
+              <p class="pool-empty">회비를 걷는 여행이면 모은 금액만 적어 두세요. 총 지출에는 잡히지 않고, 공동 회비로 쓴 지출과의 차이만 보여드려요.</p>
+            `}
+            ${poolFormOpen ? `
+              <form id="poolForm" style="margin-top:10px;display:flex;flex-direction:column;gap:7px;">
+                <div class="pool-form-row">
+                  <input id="poolAmountInput" class="pool-input mono" type="number" step="any" min="0" inputmode="decimal" placeholder="모은 회비 금액" value="${poolAmount > 0 ? poolAmount : ""}">
+                  <select id="poolCurrencySelect" class="pool-select">
+                    ${trip.currency !== "KRW" ? `<option value="${trip.currency}" ${poolCur.code === trip.currency ? "selected" : ""}>${trip.currency} (${CURRENCIES[trip.currency] ? CURRENCIES[trip.currency].symbol : ""})</option>` : ""}
+                    <option value="KRW" ${poolCur.code === "KRW" ? "selected" : ""}>KRW (₩)</option>
+                  </select>
+                </div>
+                <div style="display:flex;justify-content:flex-end;gap:6px;">
+                  ${poolAmount > 0 ? `<button class="btn btn-soft btn-sm" id="clearPoolBtn" type="button">지우기</button>` : ""}
+                  <button class="btn btn-primary btn-sm" type="submit">저장</button>
+                </div>
+              </form>
+            ` : ""}
+          </section>
 
           <section class="card">
             <div class="card-head">
@@ -2031,7 +2152,7 @@
                                           <span>·</span>
                                           <span class="${it.method === "현금" ? "cash-dot" : ""}">${escapeHtml(it.method)}</span>
                                           <span>·</span>
-                                          <span>${escapeHtml(it.payer)}</span>
+                                          <span>${it.payer === POOL_PAYER ? `<span class="pool-badge">${POOL_PAYER}</span>` : escapeHtml(it.payer)}</span>
                                           ${it.currency !== "KRW" ? `<span>·</span><span class="mono">${fmtForeign(it.amount, sym)}</span>` : ""}
                                         </div>
                                       </div>
@@ -2265,10 +2386,62 @@
         document.getElementById("expDate").value = target.date || "";
         document.getElementById("expCategory").value = target.category;
         document.getElementById("expMethod").value = target.method;
-        document.getElementById("expPayer").value = target.payer;
+        if (target.payer === POOL_PAYER) {
+          const poolOpt = Array.from(document.getElementById("expPayer").options).find(o => o.value === POOL_PAYER);
+          if (poolOpt) poolOpt.selected = true;
+        } else {
+          document.getElementById("expPayer").value = target.payer;
+        }
         document.getElementById("expSplit").value = target.split;
         document.getElementById("expNote").value = target.note || "";
       }
+    }
+
+    // 결제자를 '공동 회비'로 고르면 안내 문구 표시
+    const payerSel = document.getElementById("expPayer");
+    const poolHintBox = document.getElementById("poolHintBox");
+    if (payerSel && poolHintBox) {
+      const syncPoolHint = () => {
+        poolHintBox.style.display = payerSel.value === POOL_PAYER ? "block" : "none";
+      };
+      payerSel.addEventListener("change", syncPoolHint);
+      syncPoolHint();
+    }
+
+    // 💰 공동 회비 지갑
+    const togglePoolBtn = document.getElementById("togglePoolBtn");
+    if (togglePoolBtn) {
+      togglePoolBtn.addEventListener("click", () => {
+        poolFormOpen = !poolFormOpen;
+        render();
+      });
+    }
+    const savePoolFields = (amount, currencyCode) => {
+      const t = loadTrips().find(x => x.id === trip.id);
+      if (!t) return;
+      t.poolAmount = amount;
+      t.poolCurrency = currencyCode;
+      t.updatedAt = Date.now();
+      saveTripMeta(t);
+      syncPush(trip.id);
+      scheduleUserPush();
+      poolFormOpen = false;
+      render();
+    };
+    const poolForm = document.getElementById("poolForm");
+    if (poolForm) {
+      poolForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const amt = parseFloat(document.getElementById("poolAmountInput").value);
+        const code = document.getElementById("poolCurrencySelect").value;
+        savePoolFields(Number.isFinite(amt) && amt > 0 ? amt : 0, code);
+      });
+    }
+    const clearPoolBtn = document.getElementById("clearPoolBtn");
+    if (clearPoolBtn) {
+      clearPoolBtn.addEventListener("click", () => {
+        savePoolFields(0, poolCur.code);
+      });
     }
 
     document.getElementById("expenseForm").addEventListener("submit", (e) => {
