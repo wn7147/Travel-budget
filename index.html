@@ -270,6 +270,13 @@
     color: var(--accent);
     text-align: right;
   }
+  .sum-cur {
+    margin-top: 3px;
+    font-size: 11.5px;
+    font-weight: 650;
+    color: var(--text-2);
+    letter-spacing: -0.01em;
+  }
   .sum-meta {
     display: flex;
     flex-wrap: wrap;
@@ -504,15 +511,40 @@
     padding-top: 12px;
     border-top: 1px dashed var(--border);
   }
+  /* 통화별 정산은 기본 접힘 — 헤더를 누르면 그 통화만 펼쳐진다. */
   .settle-cur-head {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 5px;
+    width: 100%;
+    padding: 6px 9px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--surface-2);
+    color: var(--text-2);
+    font-family: inherit;
     font-size: 12px;
     font-weight: 800;
-    color: var(--text-2);
     letter-spacing: 0.1px;
+    text-align: left;
+    cursor: pointer;
   }
+  .settle-cur-head:active { opacity: 0.75; }
+  .settle-section.open .settle-cur-head {
+    background: var(--accent-soft);
+    border-color: transparent;
+    color: var(--accent);
+  }
+  .settle-cur-caret {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-2);
+    flex-shrink: 0;
+  }
+  .settle-section.open .settle-cur-caret { color: var(--accent); }
+  .settle-body { display: none; flex-direction: column; gap: 7px; }
+  .settle-section.open .settle-body { display: flex; }
   .settle-subtitle { font-size: 11.5px; font-weight: 700; color: var(--text-2); margin-top: 2px; }
   .settle-amt-suffix { font-size: 12px; font-weight: 700; color: var(--text-2); flex-shrink: 0; }
   .settle-ctrl {
@@ -888,6 +920,8 @@
   let confirmDeleteTrip = false;
   let showCatStats = false;
   let showSettleForm = false;
+  // 통화별 정산은 기본 접힘 — 펼쳐 둔 통화만 기억했다가 다시 그려도 그대로 둔다.
+  let openSettleCurs = new Set();
   let showShareBanner = false;
   let shareCopied = false;
   let isSyncingRoom = false;
@@ -1722,8 +1756,10 @@
       return `${num < 0 ? "-" : ""}${curSymOf(code)}${Math.abs(num).toLocaleString("ko-KR")}`;
     }
 
-    let totalKrw = 0, sharedKrw = 0, cashForeign = 0;
+    let totalKrw = 0, sharedKrw = 0;
     const catMap = {};
+    // 통화 그대로 쓴 금액 — 총지출 카드에 "원화 ₩… · 엔화 ¥…"로 같이 보여 준다.
+    const spentByCur = {};
     // 통화별 결제·부담 — 환율을 곱하지 않고 그 통화에 적힌 금액 그대로 쌓는다.
     const paidByCur = {}, owedByCur = {};
     function ensureCur(code) {
@@ -1749,7 +1785,8 @@
     for (const it of items) {
       const k = toKrw(it.amount, it.currency, rate, cur.unit);
       totalKrw += k;
-      if (it.method === "현금" && it.currency === cur.code) cashForeign += it.amount;
+      const spendCode = it.currency || "KRW";
+      spentByCur[spendCode] = (spentByCur[spendCode] || 0) + (Number(it.amount) || 0);
 
       catMap[it.category] = (catMap[it.category] || 0) + k;
 
@@ -1899,6 +1936,14 @@
 
     const catEntries = Object.entries(catMap).sort((a, b) => b[1] - a[1]);
 
+    // 통화가 섞였으면 총액(원화 환산) 아래에 실제로 쓴 통화별 합계를 같이 적는다.
+    const spentCurCodes = Object.keys(spentByCur)
+      .filter(c => Math.abs(spentByCur[c]) > 0)
+      .sort((a, b) => curRank(a) - curRank(b) || String(a).localeCompare(String(b)));
+    const spentBreakdown = spentCurCodes.some(c => c !== "KRW")
+      ? spentCurCodes.map(c => `${curLabelOf(c)} ${fmtCur(spentByCur[c], c)}`).join(" · ")
+      : "";
+
     const root = document.getElementById("appRoot");
     root.innerHTML = `
       <header>
@@ -1942,6 +1987,7 @@
           <div>
             <div class="sum-label">총 예상·지출</div>
             <div class="sum-total mono">${fmtKrw(totalKrw)}</div>
+            ${spentBreakdown ? `<div class="sum-cur mono">${spentBreakdown}</div>` : ""}
           </div>
           <div>
             <div class="sum-label" style="text-align:right;">1인당 부담 (${n}인)</div>
@@ -2061,16 +2107,27 @@
                 </div>`
               : sortedKeys.map(key => {
                   const dayItems = groups.get(key);
-                  const dayKrw = dayItems.reduce((acc, it) => acc + toKrw(it.amount, it.currency, rate, cur.unit), 0);
+                  // 그날 실제로 쓴 통화만 합산 — 엔화만 썼으면 ¥, 한화만 썼으면 ₩, 섞였으면 ₩ + ¥.
+                  const dayByCur = {};
+                  dayItems.forEach(it => {
+                    const c = it.currency || "KRW";
+                    dayByCur[c] = (dayByCur[c] || 0) + (Number(it.amount) || 0);
+                  });
+                  const daySumCodes = Object.keys(dayByCur)
+                    .filter(c => Math.abs(dayByCur[c]) >= 0.5)
+                    .sort((a, b) => curRank(a) - curRank(b) || String(a).localeCompare(String(b)));
+                  const daySumText = daySumCodes.length > 0
+                    ? daySumCodes.map(c => fmtCur(dayByCur[c], c)).join(" + ")
+                    : fmtKrw(0);
                   return `
                     <section class="day-card">
                       <div class="day-head">
                         <span class="day-title">${escapeHtml(key)}</span>
-                        <span class="day-sum mono">${fmtKrw(dayKrw)}</span>
+                        <span class="day-sum mono">${daySumText}</span>
                       </div>
                       <div>
                         ${dayItems.map(it => {
-                          const krw = toKrw(it.amount, it.currency, rate, cur.unit);
+                          const itCur = it.currency || "KRW";
                           const isPoolItem = it.payer === POOL_PAYER;
                           const splitLabel = isPoolItem ? "회비 사용" : it.split === "exclude" ? "분담제외" : it.split === "personal" ? `${it.payer} 개인` : `${n}인 N빵`;
                           const isOpen = expandedId === it.id;
@@ -2089,8 +2146,7 @@
                                   </div>
                                 </div>
                                 <div class="exp-right">
-                                  <div class="exp-krw mono">${fmtKrw(krw)}</div>
-                                  ${it.currency !== "KRW" ? `<div class="exp-foreign mono">${fmtForeign(it.amount, cur.symbol)}</div>` : ""}
+                                  <div class="exp-krw mono">${fmtCur(Math.round(Number(it.amount) || 0), itCur)}</div>
                                 </div>
                               </div>
                               ${isOpen ? `
@@ -2188,17 +2244,18 @@
             <div class="card-head">
               <h2 class="card-title">결제자별 정산</h2>
               <div style="display:flex;gap:6px;align-items:center;">
-                ${cur.code !== "KRW" ? `<span class="badge badge-amber">현금 ${fmtForeign(cashForeign, cur.symbol)}</span>` : ""}
                 ${n > 1 ? `<button class="btn btn-soft btn-sm" id="toggleSettleFormBtn" type="button">${showSettleForm ? "닫기" : "+ 중간 정산"}</button>` : ""}
               </div>
             </div>
             ${settleSections.length === 0 ? `
               <p style="margin:2px 0 0;font-size:12.5px;line-height:1.5;color:var(--text-3);">지출을 넣으면 통화별로 받을 돈·보낼 돈이 나뉘어 보여요.</p>
             ` : settleSections.map(sec => `
-              <div class="settle-section">
-                <div class="settle-cur-head">
+              <div class="settle-section ${openSettleCurs.has(sec.code) ? "open" : ""}">
+                <button class="settle-cur-head" data-settle-cur-toggle="${sec.code}" type="button" aria-expanded="${openSettleCurs.has(sec.code) ? "true" : "false"}">
                   <span>${CUR_FLAGS[sec.code] || "🌐"} ${curLabelOf(sec.code)}(${curSymOf(sec.code)}) 정산</span>
-                </div>
+                  <span class="settle-cur-caret">${openSettleCurs.has(sec.code) ? "접기 ▴" : "펼쳐 보기 ▾"}</span>
+                </button>
+                <div class="settle-body">
                 <div class="settle-list">
                   ${trip.members.map(m => {
                     const diff = sec.net[m] || 0;
@@ -2233,6 +2290,7 @@
                     `).join("")}
                   </div>
                 ` : ""}
+                </div>
               </div>
             `).join("")}
             ${showSettleForm && n > 1 ? `
@@ -2356,6 +2414,7 @@
         editingId = null;
         expandedId = null;
         expandedCats = new Set();
+        openSettleCurs = new Set();
         poolFormOpen = false;
         confirmDeleteId = null;
         confirmDeleteTrip = false;
@@ -2460,6 +2519,21 @@
         render();
       });
     }
+
+    // 통화별 정산 펼치기/접기 — 다시 그려도 펼쳐 둔 통화는 그대로 열려 있게 Set에 기억한다.
+    root.querySelectorAll("[data-settle-cur-toggle]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const code = btn.dataset.settleCurToggle;
+        const secEl = btn.closest(".settle-section");
+        const willOpen = !openSettleCurs.has(code);
+        if (willOpen) openSettleCurs.add(code);
+        else openSettleCurs.delete(code);
+        if (secEl) secEl.classList.toggle("open", willOpen);
+        btn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+        const caret = btn.querySelector(".settle-cur-caret");
+        if (caret) caret.textContent = willOpen ? "접기 ▴" : "펼쳐 보기 ▾";
+      });
+    });
 
     // 정산 한 건 만들기 — 통화와 그 통화로 적은 금액을 그대로 남긴다.
     function buildSettlement(from, to, amount, currency) {
