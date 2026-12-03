@@ -571,15 +571,20 @@
     return "u_" + Math.random().toString(36).slice(2, 10);
   }
 
+  function applyUserSyncUrl() {
+    if (!userSyncEnabled || !userSyncId) return;
+    const want = "?u=" + encodeURIComponent(userSyncId);
+    if (location.search === want) return;
+    try {
+      history.replaceState(null, "", want);
+    } catch (_) {}
+  }
+
   function setUserSyncId(id) {
     if (!id) return;
     userSyncId = id;
     localStorage.setItem(USER_SYNC_KEY, id);
-    if (userSyncEnabled) {
-      try {
-        history.replaceState(null, "", "?u=" + encodeURIComponent(id));
-      } catch (_) {}
-    }
+    applyUserSyncUrl();
   }
 
   function ensureUserSyncId() {
@@ -1892,6 +1897,7 @@
       } else if (userSyncId || loadTrips().length > 0) {
         // 이미 쓰던 키나 여행이 있으면 주소에 키를 붙이고 바로 백업한다.
         ensureUserSyncId();
+        applyUserSyncUrl();
       }
     }
     render();
