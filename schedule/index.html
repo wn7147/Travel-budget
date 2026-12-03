@@ -357,10 +357,92 @@
     padding: 8px;
     resize: none;
   }
+
+  /* 테마 색 (내 기기에만 저장) */
+  .theme-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    background: rgba(8, 10, 14, 0.55);
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+  }
+  .theme-modal[hidden] { display: none; }
+  .theme-sheet {
+    width: 100%;
+    max-width: 340px;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 15px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.3);
+  }
+  .theme-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .theme-head strong { font-size: 14px; }
+  .theme-x {
+    border: none;
+    background: var(--surface-2);
+    color: var(--text-2);
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .theme-desc { margin: 7px 0 12px; font-size: 12px; line-height: 1.5; color: var(--text-2); }
+  .theme-swatches { display: flex; gap: 8px; justify-content: space-between; }
+  .theme-swatch {
+    width: 38px;
+    height: 38px;
+    border-radius: 999px;
+    border: 2px solid transparent;
+    padding: 0;
+    cursor: pointer;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  }
+  .theme-swatch.selected { border-color: var(--text); box-shadow: 0 0 0 3px var(--surface), 0 0 0 4px var(--text); }
+  .theme-custom { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; }
+  .theme-custom label { font-size: 12.5px; color: var(--text-2); }
+  .theme-custom input[type="color"] {
+    width: 54px;
+    height: 34px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-2);
+    cursor: pointer;
+  }
+  .theme-actions { display: flex; gap: 8px; margin-top: 14px; }
 </style>
 </head>
 <body>
 <div class="wrap" id="appRoot"></div>
+
+<div class="theme-modal" id="themeModal" hidden>
+  <div class="theme-sheet" role="dialog" aria-modal="true" aria-labelledby="themeTitle">
+    <div class="theme-head">
+      <strong id="themeTitle">🎨 테마 색</strong>
+      <button class="theme-x" id="themeCloseBtn" type="button" aria-label="닫기">✕</button>
+    </div>
+    <p class="theme-desc">이 기기에만 저장돼요. 스케줄 내용은 그대로이고 색만 바뀝어요.</p>
+    <div class="theme-swatches" id="themeSwatches"></div>
+    <div class="theme-custom">
+      <label for="themeColorInput">직접 고르기</label>
+      <input type="color" id="themeColorInput" value="#3b66f5">
+    </div>
+    <div class="theme-actions">
+      <button class="btn btn-soft" id="themeResetBtn" type="button" style="flex:1;">기본 색으로</button>
+      <button class="btn btn-primary" id="themeDoneBtn" type="button" style="flex:1;">완료</button>
+    </div>
+  </div>
+</div>
 
 <script>
 (() => {
@@ -714,6 +796,7 @@ Script.complete();`;
           <h1>내 스케줄</h1>
           <p>한 줄만 적으면 아이폰 잠금화면 위젯에도 바로 떠요</p>
         </div>
+        <button class="btn btn-soft btn-sm" id="themeBtn" type="button" aria-label="테마 색" title="테마 색">🎨</button>
         <button class="btn btn-soft btn-sm" id="widgetBtn" type="button">📱 잠금화면 위젯</button>
       </header>
 
@@ -907,6 +990,8 @@ Script.complete();`;
       widgetCopied = false;
       render();
     });
+    const themeBtnEl = document.getElementById("themeBtn");
+    if (themeBtnEl) themeBtnEl.addEventListener("click", openThemeModal);
     const wModeTodoBtn = document.getElementById("wModeTodoBtn");
     if (wModeTodoBtn) wModeTodoBtn.addEventListener("click", () => { widgetMode = "todo"; widgetCopied = false; render(); });
     const wModeCalBtn = document.getElementById("wModeCalBtn");
@@ -1119,6 +1204,163 @@ Script.complete();`;
       });
     });
   }
+
+  /* ── 테마 색 (내 기기에만 저장) ────────────────────────────
+     고른 색은 이 브라우저의 localStorage(sched_theme_color)에만 남는다. */
+  const THEME_KEY = "sched_theme_color";
+  const THEME_DEFAULT = "#3b66f5";
+  const THEME_PRESETS = [
+    { name: "블루", hex: "#2563eb" },
+    { name: "핑크", hex: "#ec4899" },
+    { name: "민트", hex: "#10b981" },
+    { name: "라벤더", hex: "#8b5cf6" },
+    { name: "코랄", hex: "#f97316" },
+    { name: "네이비", hex: "#1e293b" }
+  ];
+  let selectedTheme = null;
+
+  function hexToRgb(hex) {
+    let h = String(hex || "").trim().replace("#", "");
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    if (h.length !== 6 || !/^[0-9a-fA-F]{6}$/.test(h)) return null;
+    const n = parseInt(h, 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+
+  function rgbToHex(rgb) {
+    return "#" + rgb.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("");
+  }
+
+  function themeLuminance(hex) {
+    const rgb = hexToRgb(hex);
+    if (!rgb) return 0;
+    const f = v => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]);
+  }
+
+  function themeIsDarkMode() {
+    return !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  }
+
+  // 다크 모드에서 어두운 색이 배경에 묻히지 않도록 흑백을 섞어 밝기를 맞춘다.
+  function themeFillFor(hex) {
+    if (!themeIsDarkMode()) return hex;
+    const rgb = hexToRgb(hex);
+    if (!rgb) return hex;
+    for (let t = 0; t <= 1; t += 0.05) {
+      const mixed = rgbToHex(rgb.map(v => v + (255 - v) * t));
+      if (themeLuminance(mixed) >= 0.35) return mixed;
+    }
+    return "#ffffff";
+  }
+
+  function loadThemeColor() {
+    try {
+      const v = localStorage.getItem(THEME_KEY);
+      return v && hexToRgb(v) ? v : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function applyThemeColor() {
+    const root = document.documentElement;
+    const stored = loadThemeColor();
+    if (!stored) {
+      root.style.removeProperty("--accent");
+      root.style.removeProperty("--accent-soft");
+      return;
+    }
+    const fill = themeFillFor(stored);
+    const rgb = hexToRgb(fill) || [59, 102, 245];
+    root.style.setProperty("--accent", fill);
+    root.style.setProperty("--accent-soft", `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.13)`);
+  }
+
+  function saveThemeColor(hex) {
+    try {
+      if (hex && hexToRgb(hex)) localStorage.setItem(THEME_KEY, hex);
+      else localStorage.removeItem(THEME_KEY);
+    } catch (_) {}
+    selectedTheme = hex && hexToRgb(hex) ? hex : null;
+    applyThemeColor();
+  }
+
+  function syncThemeModal() {
+    const box = document.getElementById("themeSwatches");
+    if (box) {
+      box.innerHTML = THEME_PRESETS.map(p => {
+        const sel = selectedTheme && p.hex.toLowerCase() === selectedTheme.toLowerCase();
+        return `<button class="theme-swatch ${sel ? "selected" : ""}" type="button" data-color="${p.hex}" title="${p.name}" aria-label="${p.name}" style="background:${p.hex};"></button>`;
+      }).join("");
+      box.querySelectorAll("[data-color]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          saveThemeColor(btn.dataset.color);
+          syncThemeModal();
+        });
+      });
+    }
+    const inp = document.getElementById("themeColorInput");
+    if (inp) inp.value = selectedTheme || THEME_DEFAULT;
+  }
+
+  function openThemeModal() {
+    const modal = document.getElementById("themeModal");
+    if (!modal) return;
+    selectedTheme = loadThemeColor();
+    syncThemeModal();
+    modal.hidden = false;
+    document.body.style.overflow = "hidden";
+  }
+
+  function closeThemeModal() {
+    const modal = document.getElementById("themeModal");
+    if (!modal) return;
+    modal.hidden = true;
+    document.body.style.overflow = "";
+  }
+
+  (function bindThemeModal() {
+    const closeBtn = document.getElementById("themeCloseBtn");
+    if (closeBtn) closeBtn.addEventListener("click", closeThemeModal);
+    const doneBtn = document.getElementById("themeDoneBtn");
+    if (doneBtn) doneBtn.addEventListener("click", closeThemeModal);
+    const resetBtn = document.getElementById("themeResetBtn");
+    if (resetBtn) {
+      resetBtn.addEventListener("click", () => {
+        saveThemeColor(null);
+        syncThemeModal();
+      });
+    }
+    const colorInput = document.getElementById("themeColorInput");
+    if (colorInput) {
+      colorInput.addEventListener("input", () => {
+        saveThemeColor(colorInput.value);
+        syncThemeModal();
+      });
+    }
+    const modal = document.getElementById("themeModal");
+    if (modal) {
+      modal.addEventListener("click", (e) => {
+        if (e.target === modal) closeThemeModal();
+      });
+    }
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      const m = document.getElementById("themeModal");
+      if (m && !m.hidden) closeThemeModal();
+    });
+    applyThemeColor();
+    if (window.matchMedia) {
+      const mq = window.matchMedia("(prefers-color-scheme: dark)");
+      const onChange = () => applyThemeColor();
+      if (mq.addEventListener) mq.addEventListener("change", onChange);
+      else if (mq.addListener) mq.addListener(onChange);
+    }
+  })();
 
   const doneParam = urlParams.get("done");
   async function initPage() {
