@@ -3033,6 +3033,29 @@
     }
   })();
 
+  const APP_VERSION = "20261217-2";
+  let checkingUpdate = false;
+  async function checkAppUpdate() {
+    if (checkingUpdate || !location.protocol.startsWith("http")) return;
+    checkingUpdate = true;
+    try {
+      const res = await fetch("version.json?_=" + Date.now(), { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.version && data.version !== APP_VERSION) {
+        if (sessionStorage.getItem("tb_reloaded_ver") === data.version) return;
+        sessionStorage.setItem("tb_reloaded_ver", data.version);
+        const u = new URL(location.href);
+        u.searchParams.set("_v", data.version);
+        location.replace(u.toString());
+      }
+    } catch (_) {
+    } finally {
+      checkingUpdate = false;
+    }
+  }
+  checkAppUpdate();
+
   setInterval(() => {
     const t = loadTrips().find(x => x.id === activeTripId);
     if (t && t.roomId) syncPull(t.roomId, false);
@@ -3041,11 +3064,13 @@
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
+    checkAppUpdate();
     if (initialRoom) { syncPull(initialRoom, false); return; }
     if (userSyncEnabled && userSyncId) pullUserData(true);
   });
 
   window.addEventListener("focus", () => {
+    checkAppUpdate();
     if (initialRoom) { syncPull(initialRoom, false); return; }
     if (userSyncEnabled && userSyncId) pullUserData(true);
   });
