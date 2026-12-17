@@ -836,6 +836,37 @@
     cursor: pointer;
   }
   .theme-actions { display: flex; gap: 8px; margin-top: 14px; }
+  .split-members-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .split-member-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 11px;
+    border-radius: 999px;
+    border: 1.5px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    user-select: none;
+  }
+  .split-member-chip input {
+    width: 15px;
+    height: 15px;
+    accent-color: var(--accent);
+    margin: 0;
+  }
+  .split-member-chip.checked {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
 </style>
 </head>
 <body>
@@ -1804,6 +1835,12 @@
           if (it.split === "equal") {
             const shares = splitEqualUnits(raw, trip.members.length);
             trip.members.forEach((m, i) => { owedByCur[code][m] += shares[i]; });
+          } else if (it.split === "selected") {
+            const rawTargets = Array.isArray(it.splitMembers) && it.splitMembers.length > 0 ? it.splitMembers : trip.members;
+            const targets = rawTargets.filter(m => owedByCur[code][m] !== undefined);
+            const active = targets.length > 0 ? targets : trip.members;
+            const shares = splitEqualUnits(raw, active.length);
+            active.forEach((m, i) => { owedByCur[code][m] += shares[i]; });
           } else if (it.split === "personal") {
             if (owedByCur[code][it.payer] !== undefined) owedByCur[code][it.payer] += raw;
           }
@@ -2087,10 +2124,22 @@
               <div class="input-box form-full">
                 <label for="expSplit">정산 방식</label>
                 <select id="expSplit">
-                  <option value="equal">1/N 균등 분담</option>
+                  <option value="equal">1/N 균등 분담 (전체)</option>
+                  <option value="selected">선택한 사람만 N빵</option>
                   <option value="exclude">분담 제외 (지원 등)</option>
                   <option value="personal">개인 지출</option>
                 </select>
+                <div id="splitMembersBox" style="display:none;margin-top:8px;">
+                  <div style="font-size:11.5px;color:var(--text-2);font-weight:700;">함께 나눌 사람 선택</div>
+                  <div class="split-members-wrap" id="splitMembersWrap">
+                    ${trip.members.map(m => `
+                      <label class="split-member-chip checked">
+                        <input type="checkbox" name="expSplitMember" value="${escapeHtml(m)}" checked>
+                        <span>${escapeHtml(m)}</span>
+                      </label>
+                    `).join("")}
+                  </div>
+                </div>
               </div>
               <div class="input-box form-full">
                 <label for="expNote">메모 (선택)</label>
@@ -2132,7 +2181,8 @@
                         ${dayItems.map(it => {
                           const itCur = it.currency || "KRW";
                           const isPoolItem = it.payer === POOL_PAYER;
-                          const splitLabel = isPoolItem ? "회비 사용" : it.split === "exclude" ? "분담제외" : it.split === "personal" ? `${it.payer} 개인` : `${n}인 N빵`;
+                          const selMembers = it.split === "selected" && Array.isArray(it.splitMembers) && it.splitMembers.length > 0 ? it.splitMembers : null;
+                          const splitLabel = isPoolItem ? "회비 사용" : it.split === "exclude" ? "분담제외" : it.split === "personal" ? `${it.payer} 개인` : selMembers ? `${selMembers.join("·")} (${selMembers.length}인 N빵)` : `${n}인 N빵`;
                           const isOpen = expandedId === it.id;
                           const isDelConfirm = confirmDeleteId === it.id;
                           return `
@@ -2672,8 +2722,32 @@
           document.getElementById("expPayer").value = target.payer;
         }
         document.getElementById("expSplit").value = target.split;
+        if (target.split === "selected" && Array.isArray(target.splitMembers)) {
+          const set = new Set(target.splitMembers);
+          root.querySelectorAll('input[name="expSplitMember"]').forEach(cb => {
+            cb.checked = set.has(cb.value);
+          });
+        }
         document.getElementById("expNote").value = target.note || "";
       }
+    }
+
+    // 정산 방식이 '선택한 사람만 N빵'이면 참여자 체크박스 표시
+    const splitSel = document.getElementById("expSplit");
+    const splitMembersBox = document.getElementById("splitMembersBox");
+    if (splitSel && splitMembersBox) {
+      const syncSplitMembers = () => {
+        splitMembersBox.style.display = splitSel.value === "selected" ? "block" : "none";
+        root.querySelectorAll('input[name="expSplitMember"]').forEach(cb => {
+          const chip = cb.closest(".split-member-chip");
+          if (chip) chip.classList.toggle("checked", cb.checked);
+        });
+      };
+      splitSel.addEventListener("change", syncSplitMembers);
+      root.querySelectorAll('input[name="expSplitMember"]').forEach(cb => {
+        cb.addEventListener("change", syncSplitMembers);
+      });
+      syncSplitMembers();
     }
 
     // 결제자를 '공동 회비'로 고르면 안내 문구 표시
@@ -2726,6 +2800,13 @@
     document.getElementById("expenseForm").addEventListener("submit", (e) => {
       e.preventDefault();
       const existing = editingId ? items.find(x => x.id === editingId) : null;
+      const splitVal = document.getElementById("expSplit").value;
+      const checkedMembers = Array.from(root.querySelectorAll('input[name="expSplitMember"]:checked')).map(cb => cb.value);
+      if (splitVal === "selected" && checkedMembers.length === 0) {
+        const hint = document.getElementById("splitMembersBox");
+        if (hint) hint.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
       const item = {
         id: editingId || ("c_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6)),
         createdAt: existing ? existing.createdAt : Date.now(),
@@ -2736,7 +2817,8 @@
         category: document.getElementById("expCategory").value,
         method: document.getElementById("expMethod").value,
         payer: document.getElementById("expPayer").value,
-        split: document.getElementById("expSplit").value,
+        split: splitVal,
+        splitMembers: splitVal === "selected" ? checkedMembers : undefined,
         paid: existing ? existing.paid : false,
         note: document.getElementById("expNote").value.trim()
       };
