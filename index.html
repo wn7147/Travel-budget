@@ -1795,12 +1795,18 @@
     // 통화 그대로 쓴 금액 — 총지출 카드에 "원화 ₩… · 엔화 ¥…"로 같이 보여 준다.
     const spentByCur = {};
     // 통화별 결제·부담 — 환율을 곱하지 않고 그 통화에 적힌 금액 그대로 쌓는다.
-    const paidByCur = {}, owedByCur = {};
+    const paidByCur = {}, owedByCur = {}, pairDebtByCur = {};
     function ensureCur(code) {
       if (!paidByCur[code]) {
         paidByCur[code] = {};
         owedByCur[code] = {};
-        trip.members.forEach(m => { paidByCur[code][m] = 0; owedByCur[code][m] = 0; });
+        pairDebtByCur[code] = {};
+        trip.members.forEach(m => {
+          paidByCur[code][m] = 0;
+          owedByCur[code][m] = 0;
+          pairDebtByCur[code][m] = {};
+          trip.members.forEach(m2 => { pairDebtByCur[code][m][m2] = 0; });
+        });
       }
       return code;
     }
@@ -1834,13 +1840,23 @@
           if (paidByCur[code][it.payer] !== undefined) paidByCur[code][it.payer] += raw;
           if (it.split === "equal") {
             const shares = splitEqualUnits(raw, trip.members.length);
-            trip.members.forEach((m, i) => { owedByCur[code][m] += shares[i]; });
+            trip.members.forEach((m, i) => {
+              owedByCur[code][m] += shares[i];
+              if (m !== it.payer && pairDebtByCur[code][m] && pairDebtByCur[code][m][it.payer] !== undefined) {
+                pairDebtByCur[code][m][it.payer] += shares[i];
+              }
+            });
           } else if (it.split === "selected") {
             const rawTargets = Array.isArray(it.splitMembers) && it.splitMembers.length > 0 ? it.splitMembers : trip.members;
             const targets = rawTargets.filter(m => owedByCur[code][m] !== undefined);
             const active = targets.length > 0 ? targets : trip.members;
             const shares = splitEqualUnits(raw, active.length);
-            active.forEach((m, i) => { owedByCur[code][m] += shares[i]; });
+            active.forEach((m, i) => {
+              owedByCur[code][m] += shares[i];
+              if (m !== it.payer && pairDebtByCur[code][m] && pairDebtByCur[code][m][it.payer] !== undefined) {
+                pairDebtByCur[code][m][it.payer] += shares[i];
+              }
+            });
           } else if (it.split === "personal") {
             if (owedByCur[code][it.payer] !== undefined) owedByCur[code][it.payer] += raw;
           }
@@ -1896,22 +1912,28 @@
         if (net[s.from] !== undefined) net[s.from] += a;
         if (net[s.to] !== undefined) net[s.to] -= a;
       });
-      const debtors = [];
-      const creditors = [];
-      trip.members.forEach(m => {
-        const d = net[m];
-        if (d < -eps) debtors.push({ name: m, amt: -d });
-        else if (d > eps) creditors.push({ name: m, amt: d });
+      // 1:1 쌍별 정산 — 제3자 채무와 섞지 않고 두 사람끼리 대신 내준 돈만 상계한다.
+      const pair = {};
+      trip.members.forEach(a => {
+        pair[a] = {};
+        trip.members.forEach(b => {
+          pair[a][b] = Math.round((pairDebtByCur[code] && pairDebtByCur[code][a] && pairDebtByCur[code][a][b]) || 0);
+        });
+      });
+      settlements.forEach(s => {
+        if (settleCurOf(s) !== code) return;
+        const a = Math.round(settleAmtOf(s));
+        if (pair[s.from] && pair[s.from][s.to] !== undefined) pair[s.from][s.to] -= a;
       });
       const transfers = [];
-      let di = 0, ci = 0;
-      while (di < debtors.length && ci < creditors.length) {
-        const give = Math.min(debtors[di].amt, creditors[ci].amt);
-        if (give > eps) transfers.push({ from: debtors[di].name, to: creditors[ci].name, amt: give });
-        debtors[di].amt -= give;
-        creditors[ci].amt -= give;
-        if (debtors[di].amt <= eps) di++;
-        if (creditors[ci].amt <= eps) ci++;
+      for (let i = 0; i < trip.members.length; i++) {
+        for (let j = i + 1; j < trip.members.length; j++) {
+          const a = trip.members[i];
+          const b = trip.members[j];
+          const diff = (pair[a][b] || 0) - (pair[b][a] || 0);
+          if (diff > eps) transfers.push({ from: a, to: b, amt: diff });
+          else if (diff < -eps) transfers.push({ from: b, to: a, amt: -diff });
+        }
       }
       const paid = paidByCur[code] || {};
       const hasActivity = Object.keys(paid).some(m => Math.abs(paid[m]) > 0)
@@ -3033,7 +3055,7 @@
     }
   })();
 
-  const APP_VERSION = "20261217-2";
+  const APP_VERSION = "20261217-3";
   let checkingUpdate = false;
   async function checkAppUpdate() {
     if (checkingUpdate || !location.protocol.startsWith("http")) return;
