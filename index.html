@@ -78,7 +78,7 @@
     padding: 14px 14px calc(30px + env(safe-area-inset-bottom));
   }
 
-  .app { max-width: 1080px; margin: 0 auto; }
+  .app { width: 100%; max-width: 1080px; margin: 0 auto; overflow-x: hidden; }
 
   .mono {
     font-family: var(--font-mono);
@@ -348,13 +348,16 @@
 
   .layout {
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
+    width: 100%;
   }
   .ledger-col, .tools-col {
     display: flex;
     flex-direction: column;
     gap: 12px;
+    min-width: 0;
+    max-width: 100%;
   }
   .panel-hidden { display: none !important; }
 
@@ -362,7 +365,7 @@
     .view-switch { display: none; }
     .panel-hidden { display: flex !important; }
     .layout {
-      grid-template-columns: 1fr 350px;
+      grid-template-columns: minmax(0, 1fr) 350px;
       align-items: start;
       gap: 16px;
     }
@@ -384,7 +387,10 @@
     gap: 5px;
     overflow-x: auto;
     flex: 1;
+    width: 100%;
+    max-width: 100%;
     min-width: 0;
+    -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
   }
   .filter-bar::-webkit-scrollbar { display: none; }
@@ -3063,7 +3069,7 @@
     }
   })();
 
-  const APP_VERSION = "20261218-1";
+  const APP_VERSION = "20261218-2";
   ["gesturestart", "gesturechange", "gestureend"].forEach((evt) => {
     document.addEventListener(evt, (e) => e.preventDefault(), { passive: false });
   });
