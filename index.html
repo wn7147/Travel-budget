@@ -56,12 +56,20 @@
   html {
     -webkit-text-size-adjust: 100%;
     touch-action: manipulation;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
+    overscroll-behavior-x: none;
   }
   input, select, textarea {
     font-size: 16px !important;
   }
   body {
     margin: 0;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
+    overscroll-behavior-x: none;
     background: var(--bg);
     color: var(--text);
     font-family: var(--font-sans);
@@ -3055,7 +3063,20 @@
     }
   })();
 
-  const APP_VERSION = "20261217-3";
+  const APP_VERSION = "20261218-1";
+  ["gesturestart", "gesturechange", "gestureend"].forEach((evt) => {
+    document.addEventListener(evt, (e) => e.preventDefault(), { passive: false });
+  });
+  document.addEventListener("focusout", () => {
+    const vp = document.querySelector('meta[name="viewport"]');
+    if (!vp || !window.visualViewport || window.visualViewport.scale <= 1.01) return;
+    const orig = vp.getAttribute("content");
+    vp.setAttribute("content", "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover");
+    setTimeout(() => {
+      if (orig) vp.setAttribute("content", orig);
+      window.scrollTo(0, window.scrollY);
+    }, 50);
+  });
   let checkingUpdate = false;
   async function checkAppUpdate() {
     if (checkingUpdate || !location.protocol.startsWith("http")) return;
